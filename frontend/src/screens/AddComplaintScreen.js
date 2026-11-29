@@ -19,10 +19,24 @@ import { useFixbeeAlert } from '../context/FixbeeAlertContext';
 
 export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdit }) {
   const showAlert = useFixbeeAlert();
-  const { createComplaint, updateComplaint, generateAIDetails, getStudentDashboardData } = useComplaints();
+  const {
+    createComplaint,
+    updateComplaint,
+    generateAIDetails,
+    getStudentDashboardData,
+    refreshStudentDashboard,
+  } = useComplaints();
   const isEditing = Boolean(complaintToEdit);
-  const monthlyUsage = getStudentDashboardData().monthlyUsage;
+  const studentDashboard = getStudentDashboardData();
+  const monthlyUsage = studentDashboard.monthlyUsage;
   const reachedMonthlyLimit = !isEditing && monthlyUsage.remaining <= 0;
+  const blockedUntilValue = studentDashboard.submissionStatus?.blockedUntil;
+  const blockedUntilDate = blockedUntilValue ? new Date(blockedUntilValue) : null;
+  const isActiveStrikeBlock =
+    !isEditing &&
+    blockedUntilDate &&
+    !Number.isNaN(blockedUntilDate.getTime()) &&
+    blockedUntilDate.getTime() > Date.now();
 
   const [imageUri, setImageUri] = useState(complaintToEdit?.imageUrl || null);
   const [quickPrompt, setQuickPrompt] = useState('');
@@ -38,6 +52,9 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
   const [submissionNotice, setSubmissionNotice] = useState(null);
   const [imageValidationToken, setImageValidationToken] = useState(null);
   const submissionInProgress = useRef(false);
+  const imageUriRef = useRef(imageUri);
+  const aiValidationRequired = !isEditing && !imageValidationToken;
+  const submissionUnavailable = reachedMonthlyLimit || isActiveStrikeBlock || aiValidationRequired;
 
   useEffect(() => {
     setImageUri(complaintToEdit?.imageUrl || null);
@@ -49,6 +66,15 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
     setQuickPrompt('');
     setImageValidationToken(null);
   }, [complaintToEdit]);
+
+  const refreshDashboardAfterRejection = (err) => {
+    if (isEditing) return;
+    if (err?.status !== 400 && err?.status !== 403) return;
+
+    void refreshStudentDashboard().catch((refreshError) => {
+      console.error('Failed to refresh student dashboard after complaint rejection.', refreshError);
+    });
+  };
 
   // Capture Image with Camera
   const takePhoto = async () => {
@@ -66,7 +92,9 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setImageUri(result.assets[0].uri);
+        const nextImageUri = result.assets[0].uri;
+        imageUriRef.current = nextImageUri;
+        setImageUri(nextImageUri);
         setImageValidationToken(null);
         setSubmissionNotice(null);
       }
@@ -90,17 +118,28 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
     setIsGeneratingAI(true);
     setSubmissionNotice(null);
     try {
-      const result = await generateAIDetails(imageUri, quickPrompt);
-      if (result.success && result.data) {
-        setTitle(result.data.title || '');
-        setDescription(result.data.description || '');
-        if (result.data.category) setCategory(result.data.category);
-        if (result.data.locationType) setLocationType(result.data.locationType);
-        if (result.data.severity) setSeverity(result.data.severity);
-        setImageValidationToken(result.data.validationToken || null);
-        showAlert('AI Generated', 'Title, description, category, and severity populated automatically. Review and make any adjustments!');
+      const imageToValidate = imageUri;
+      const result = await generateAIDetails(imageToValidate, quickPrompt);
+      if (!result.success || !result.data) {
+        throw new Error('FixBee AI did not return validated complaint details. Please try again.');
       }
+      if (imageUriRef.current !== imageToValidate) {
+        throw new Error('The photo changed during validation. Generate the report again for the new photo.');
+      }
+      if (typeof result.data.validationToken !== 'string' || !result.data.validationToken) {
+        throw new Error('AI validated the photo but did not return a verification token. Please try again.');
+      }
+
+      setTitle(result.data.title || '');
+      setDescription(result.data.description || '');
+      if (result.data.category) setCategory(result.data.category);
+      if (result.data.locationType) setLocationType(result.data.locationType);
+      if (result.data.severity) setSeverity(result.data.severity);
+      setImageValidationToken(result.data.validationToken);
+      showAlert('AI Generated', 'Title, description, category, and severity populated automatically. Review and make any adjustments!');
     } catch (err) {
+      setImageValidationToken(null);
+      refreshDashboardAfterRejection(err);
       setSubmissionNotice({
         title: err.status === 422 ? 'Image Needs a Clearer View' : 'AI Notice',
         message: err.message || 'Unable to auto-generate details. Please fill manually.',
@@ -115,6 +154,14 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
   const handleSubmit = async () => {
     if (submissionInProgress.current) return;
 
+    if (isActiveStrikeBlock) {
+      showAlert(
+        'Active Submission Block',
+        `Your report submissions are suspended until ${blockedUntilDate.toLocaleString()}.`
+      );
+      return;
+    }
+
     if (reachedMonthlyLimit) {
       showAlert(
         'Monthly Limit Reached',
@@ -125,6 +172,14 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
 
     if (!isEditing && !imageUri) {
       showAlert('Photo Evidence Missing', 'A clear photograph of the defect is required to submit a complaint.');
+      return;
+    }
+
+    if (aiValidationRequired) {
+      showAlert(
+        'AI Validation Required',
+        'Generate the report with FixBee AI for this current photo before submitting.'
+      );
       return;
     }
 
@@ -181,6 +236,10 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
         ]
       );
     } catch (err) {
+      if (!isEditing && err.status === 422) {
+        setImageValidationToken(null);
+      }
+      refreshDashboardAfterRejection(err);
       const message = err.message || 'Failed to submit complaint.';
       setSubmissionNotice({
         title: err.status === 422 ? 'Image Needs Review' : 'Submission Error',
@@ -318,6 +377,29 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
               </>
             )}
           </TouchableOpacity>
+
+          <View
+            style={[
+              styles.aiValidationStatus,
+              imageValidationToken && styles.aiValidationStatusSuccess,
+            ]}
+          >
+            <Ionicons
+              name={imageValidationToken ? 'checkmark-circle' : 'shield-outline'}
+              size={16}
+              color={imageValidationToken ? '#22C55E' : '#FBBF24'}
+            />
+            <Text
+              style={[
+                styles.aiValidationStatusText,
+                imageValidationToken && styles.aiValidationStatusTextSuccess,
+              ]}
+            >
+              {imageValidationToken
+                ? 'AI validation complete — this photo is approved'
+                : 'AI validation required — validate this photo before registration'}
+            </Text>
+          </View>
         </View>}
 
         {/* 3. Report Details Form */}
@@ -457,10 +539,11 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
         <TouchableOpacity
           style={[
             styles.submitButton,
-            (isSubmitting || reachedMonthlyLimit) && styles.submitButtonDisabled,
+            (isSubmitting || submissionUnavailable) && styles.submitButtonDisabled,
+            isActiveStrikeBlock && styles.submitButtonStrikeBlocked,
           ]}
           onPress={handleSubmit}
-          disabled={isSubmitting || reachedMonthlyLimit}
+          disabled={isSubmitting || submissionUnavailable}
           activeOpacity={0.85}
         >
           {isSubmitting ? (
@@ -472,14 +555,32 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
             </View>
           ) : (
             <>
-              <Text style={styles.submitButtonText}>
-                {reachedMonthlyLimit
+              <Text
+                style={[
+                  styles.submitButtonText,
+                  submissionUnavailable && styles.submitButtonDisabledText,
+                  isActiveStrikeBlock && styles.submitButtonStrikeBlockedText,
+                ]}
+              >
+                {isActiveStrikeBlock
+                  ? 'Active Strike — Submissions Blocked'
+                  : reachedMonthlyLimit
                   ? 'Monthly Report Limit Reached'
+                  : aiValidationRequired
+                  ? 'AI Validation Required'
                   : isEditing
                   ? 'Save Complaint Changes'
                   : 'Buzz Issue to FixBee Feed'}
               </Text>
-              <Ionicons name="arrow-forward" size={18} color="#0A0A0C" />
+              {submissionUnavailable ? (
+                <Ionicons
+                  name={isActiveStrikeBlock ? 'ban-outline' : 'lock-closed-outline'}
+                  size={18}
+                  color={isActiveStrikeBlock ? Colors.accentDanger : Colors.textPrimary}
+                />
+              ) : (
+                <Ionicons name="arrow-forward" size={18} color={Colors.textInverse} />
+              )}
             </>
           )}
         </TouchableOpacity>
@@ -712,6 +813,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
+  aiValidationStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 9,
+    paddingHorizontal: 2,
+  },
+  aiValidationStatusSuccess: {
+    opacity: 1,
+  },
+  aiValidationStatusText: {
+    flex: 1,
+    color: '#FBBF24',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  aiValidationStatusTextSuccess: {
+    color: '#22C55E',
+  },
   inputGroup: {
     marginBottom: 14,
   },
@@ -838,7 +958,20 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   submitButtonDisabled: {
-    backgroundColor: '#2A2A38',
+    backgroundColor: Colors.bgCard,
+    borderWidth: 1,
+    borderColor: Colors.borderSubtle,
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  submitButtonStrikeBlocked: {
+    borderColor: Colors.accentDanger,
+  },
+  submitButtonDisabledText: {
+    color: Colors.textPrimary,
+  },
+  submitButtonStrikeBlockedText: {
+    color: Colors.accentDanger,
   },
   submitButtonText: {
     fontSize: 14,

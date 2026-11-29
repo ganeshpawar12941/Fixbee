@@ -21,7 +21,6 @@ export default function NotificationsModal({ visible, onClose, onSelectComplaint
     unreadNotificationsCount,
     markNotificationRead,
     markAllNotificationsRead,
-    complaints,
     getComplaintDetails,
   } = useComplaints();
 
@@ -37,6 +36,8 @@ export default function NotificationsModal({ visible, onClose, onSelectComplaint
         return { name: 'checkmark-circle', color: '#22C55E' };
       case 'complaint_rejected':
         return { name: 'close-circle', color: '#EF4444' };
+      case 'account_role_changed':
+        return { name: 'person-circle', color: Colors.primary };
       default:
         return { name: 'notifications', color: Colors.primary };
     }
@@ -47,8 +48,7 @@ export default function NotificationsModal({ visible, onClose, onSelectComplaint
       await markNotificationRead(notif._id || notif.id);
       if (notif.relatedComplaint && onSelectComplaint) {
         const relatedId = getId(notif.relatedComplaint);
-        const target = complaints.find((item) => String(getId(item)) === String(relatedId));
-        const complaint = target || await getComplaintDetails(relatedId);
+        const complaint = await getComplaintDetails(relatedId);
         if (complaint) {
           onClose();
           onSelectComplaint(complaint);

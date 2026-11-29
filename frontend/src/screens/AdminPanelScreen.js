@@ -12,7 +12,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors, StatusPills } from '../theme/colors';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
+import { useAuth } from '../context/AuthContext';
 import ResolveModal from '../components/ResolveModal';
+import AdminUserManagementModal from '../components/AdminUserManagementModal';
 
 const STATUS_TRANSITIONS = {
   submitted: ['under_review', 'rejected'],
@@ -24,6 +26,7 @@ const STATUS_TRANSITIONS = {
 
 export default function AdminPanelScreen({ onSelectComplaint }) {
   const showAlert = useFixbeeAlert();
+  const { user } = useAuth();
   const {
     getAdminAnalyticsData,
     refreshLocalData,
@@ -35,6 +38,7 @@ export default function AdminPanelScreen({ onSelectComplaint }) {
   const [activeTab, setActiveTab] = useState('dean'); // 'dean' | 'hostel' | 'all'
   const [selectedActionTarget, setSelectedActionTarget] = useState(null);
   const [showResolveModal, setShowResolveModal] = useState(false);
+  const [showUserManagementModal, setShowUserManagementModal] = useState(false);
 
   const data = getAdminAnalyticsData();
   const stats = data.complaintStatistics;
@@ -120,8 +124,20 @@ export default function AdminPanelScreen({ onSelectComplaint }) {
               <Text style={styles.adminSubtitle}>Campus-wide complaint overview</Text>
             </View>
           </View>
-          <View style={styles.demoIndicator}>
-            <Text style={styles.demoText}>LIVE DATA</Text>
+          <View style={styles.headerActions}>
+            <View style={styles.demoIndicator}>
+              <Text style={styles.demoText}>LIVE DATA</Text>
+            </View>
+            <TouchableOpacity
+              style={styles.manageUsersButton}
+              onPress={() => setShowUserManagementModal(true)}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Manage users"
+            >
+              <Ionicons name="people" size={13} color="#0A0A0C" />
+              <Text style={styles.manageUsersText}>Manage Users</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -518,6 +534,11 @@ export default function AdminPanelScreen({ onSelectComplaint }) {
             onConfirmResolve={resolveComplaint}
           />
         )}
+        <AdminUserManagementModal
+          visible={showUserManagementModal}
+          onClose={() => setShowUserManagementModal(false)}
+          currentUserId={user?._id || user?.id}
+        />
       </ScrollView>
     </View>
   );
@@ -584,6 +605,24 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '800',
     color: Colors.primary,
+  },
+  headerActions: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  manageUsersButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.primary,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+  },
+  manageUsersText: {
+    color: '#0A0A0C',
+    fontSize: 9,
+    fontWeight: '900',
   },
   kpiGrid: {
     flexDirection: 'row',

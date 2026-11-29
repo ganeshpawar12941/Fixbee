@@ -18,7 +18,7 @@
       "package": "com.ganeshpawar.fixbee",
       "adaptiveIcon": {
         "backgroundColor": "#0F172A",
-        "foregroundImage": "./assets/fixbee_bee_logo.png"
+        "foregroundImage": "./assets/fixbee-adaptive-foreground.png"
       }
     },
     "web": {

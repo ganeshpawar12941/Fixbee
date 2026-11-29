@@ -274,7 +274,7 @@ export const generateComplaintDetailsController = asyncHandler(
 
         try {
 
-            await ensureStudentCanSubmitComplaint(req.user.id);
+            await ensureStudentCanSubmitComplaint(req.user.id, req.user);
 
             if (req.user.role !== "student") {
                 throw new ApiError(

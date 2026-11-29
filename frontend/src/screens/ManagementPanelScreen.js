@@ -53,7 +53,7 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
   const scopedComplaints = complaints.filter((c) => {
     if (user?.role === 'admin') return true;
     const assignedTo = c.assignedManagement?._id || c.assignedManagement?.id || c.assignedManagement;
-    return Boolean(currentUserId && assignedTo === currentUserId);
+    return Boolean(currentUserId && String(assignedTo) === String(currentUserId));
   });
 
   // 2. Status & Sub-zone filtering

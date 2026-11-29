@@ -200,7 +200,7 @@ const styles = StyleSheet.create({
   logoCircle: {
     width: 84,
     height: 84,
-    borderRadius: 42,
+    borderRadius: 20,
     backgroundColor: '#FFFFFF',
     borderWidth: 3,
     borderColor: Colors.primary,

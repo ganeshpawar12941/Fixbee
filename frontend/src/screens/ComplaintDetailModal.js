@@ -8,8 +8,10 @@ import {
   Image,
   TouchableOpacity,
   TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, StatusPills } from '../theme/colors';
 import { useAuth } from '../context/AuthContext';
@@ -33,10 +35,13 @@ export default function ComplaintDetailModal({
   const getId = (value) => (
     value && typeof value === 'object' ? value._id || value.id : value
   );
+  const isSameUser = (value) => (
+    Boolean(currentUserId && getId(value) && String(getId(value)) === String(currentUserId))
+  );
   const canLoadDetails = user?.role === 'admin'
-    || (user?.role === 'student' && String(getId(complaint?.student)) === String(currentUserId))
+    || (user?.role === 'student' && isSameUser(complaint?.student))
     || (['warden', 'infrastructure_dean'].includes(user?.role)
-      && String(getId(complaint?.assignedManagement)) === String(currentUserId));
+      && isSameUser(complaint?.assignedManagement));
 
   useEffect(() => {
     if (!visible || !complaintId || !canLoadDetails) return undefined;
@@ -76,9 +81,9 @@ export default function ComplaintDetailModal({
       : 'Campus Grounds';
 
   const categoryLabel = (currentComplaint.category || 'General').replace('_', ' ').toUpperCase();
-  const isStudentOwner = user?.role === 'student' && getId(currentComplaint.student) === currentUserId;
+  const isStudentOwner = user?.role === 'student' && isSameUser(currentComplaint.student);
   const isAssignedManager = ['warden', 'infrastructure_dean'].includes(user?.role) &&
-    getId(currentComplaint.assignedManagement) === currentUserId;
+    isSameUser(currentComplaint.assignedManagement);
   const canAddInformation = isStudentOwner || isAssignedManager;
   const additionalInfo = currentComplaint.additionalInfo || [];
 
@@ -97,7 +102,10 @@ export default function ComplaintDetailModal({
 
   return (
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose}>
-      <View style={[styles.modalContainer, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <KeyboardAvoidingView
+        style={[styles.modalContainer, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         {/* Clean Modal Header */}
         <View style={styles.topBar}>
           <TouchableOpacity onPress={onClose} style={styles.backButton} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
@@ -117,8 +125,8 @@ export default function ComplaintDetailModal({
             onPress={() => onLike(currentComplaint._id || currentComplaint.id)}
             activeOpacity={0.7}
           >
-            <Ionicons
-              name={currentComplaint.isLiked ? 'arrow-up-circle' : 'arrow-up-circle-outline'}
+            <MaterialCommunityIcons
+              name={currentComplaint.isLiked ? 'wrench' : 'wrench-outline'}
               size={18}
               color={currentComplaint.isLiked ? Colors.primary : Colors.textMuted}
             />
@@ -253,35 +261,37 @@ export default function ComplaintDetailModal({
               )) : (
                 <Text style={styles.noAdditionalInfo}>No additional information has been shared yet.</Text>
               )}
-              {canAddInformation && (
-                <View style={styles.additionalInfoComposer}>
-                  <TextInput
-                    style={styles.additionalInfoInput}
-                    value={additionalInfoText}
-                    onChangeText={setAdditionalInfoText}
-                    placeholder="Add an official update..."
-                    placeholderTextColor={Colors.textMuted}
-                    multiline
-                    maxLength={500}
-                  />
-                  <TouchableOpacity
-                    style={[
-                      styles.additionalInfoSendButton,
-                      (!additionalInfoText.trim() || savingInfo) && styles.additionalInfoSendButtonDisabled,
-                    ]}
-                    onPress={submitAdditionalInfo}
-                    disabled={!additionalInfoText.trim() || savingInfo}
-                    activeOpacity={0.8}
-                    accessibilityLabel="Submit additional information"
-                  >
-                    <Ionicons name="send" size={16} color={Colors.textInverse} />
-                  </TouchableOpacity>
-                </View>
-              )}
             </View>
           )}
         </ScrollView>
-      </View>
+        {canAddInformation && (
+          <View style={styles.composerDock}>
+            <View style={styles.additionalInfoComposer}>
+              <TextInput
+                style={styles.additionalInfoInput}
+                value={additionalInfoText}
+                onChangeText={setAdditionalInfoText}
+                placeholder="Add an official update..."
+                placeholderTextColor={Colors.textMuted}
+                multiline
+                maxLength={500}
+              />
+              <TouchableOpacity
+                style={[
+                  styles.additionalInfoSendButton,
+                  (!additionalInfoText.trim() || savingInfo) && styles.additionalInfoSendButtonDisabled,
+                ]}
+                onPress={submitAdditionalInfo}
+                disabled={!additionalInfoText.trim() || savingInfo}
+                activeOpacity={0.8}
+                accessibilityLabel="Submit additional information"
+              >
+                <Ionicons name="send" size={16} color={Colors.textInverse} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -349,6 +359,14 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 16,
     paddingBottom: 40,
+  },
+  composerDock: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 8,
+    backgroundColor: Colors.bgCardElevated,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderSubtle,
   },
   flairsRow: {
     flexDirection: 'row',

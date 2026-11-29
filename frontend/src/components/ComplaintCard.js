@@ -7,7 +7,7 @@ import {
   Image,
   Animated,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors, StatusPills } from '../theme/colors';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
 
@@ -149,8 +149,8 @@ export default function ComplaintCard({
           activeOpacity={0.7}
         >
           <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
-            <Ionicons
-              name={isLiked ? 'arrow-up-circle' : 'arrow-up-circle-outline'}
+            <MaterialCommunityIcons
+              name={isLiked ? 'wrench' : 'wrench-outline'}
               size={18}
               color={isLiked ? Colors.primary : Colors.textMuted}
             />

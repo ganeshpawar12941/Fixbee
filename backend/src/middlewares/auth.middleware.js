@@ -40,6 +40,8 @@ const authenticate = asyncHandler(async (req, _res, next) => {
         email: user.email,
         profilePicture: user.profilePicture,
         role: user.role,
+        invalidImageStrikes: user.invalidImageStrikes,
+        complaintBlockedUntil: user.complaintBlockedUntil,
     };
 
     next();

@@ -438,7 +438,7 @@ const styles = StyleSheet.create({
   splashLogoCard: {
     width: 104,
     height: 104,
-    borderRadius: 52,
+    borderRadius: 22,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',

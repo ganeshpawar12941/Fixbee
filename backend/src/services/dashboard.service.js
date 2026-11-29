@@ -107,6 +107,11 @@ const getStudentDashboard = async (user) => {
             ),
         },
 
+        submissionStatus: {
+            invalidImageStrikes: user.invalidImageStrikes || 0,
+            blockedUntil: user.complaintBlockedUntil || null,
+        },
+
         recentComplaints,
     };
 };

@@ -32,6 +32,7 @@ const notificationSchema = new mongoose.Schema(
                 "additional_info_requested",
                 "complaint_resolved",
                 "complaint_rejected",
+                "account_role_changed",
             ],
             required: true,
         },

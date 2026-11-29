@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
   logoCard: {
     width: 120,
     height: 120,
-    borderRadius: 60,
+    borderRadius: 24,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',

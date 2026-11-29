@@ -84,7 +84,7 @@ const styles = StyleSheet.create({
   logoCircle: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: 8,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
@@ -95,7 +95,6 @@ const styles = StyleSheet.create({
   logoImage: {
     width: '94%',
     height: '94%',
-    borderRadius: 17,
   },
   titleColumn: {
     justifyContent: 'center',

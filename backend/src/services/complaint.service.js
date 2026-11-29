@@ -5,7 +5,6 @@ import fs from "fs/promises";
 import { uploadImage } from "./cloudinary.services.js";
 import {
     isComplaintImageValidationTokenValid,
-    validateComplaintImage,
 } from "./ai.service.js";
 import { createNotificationSafely } from "./notification.service.js";
 import { sendEmailSafely } from "./email.service.js";
@@ -104,8 +103,8 @@ export const ensureMonthlyComplaintLimit = async (userId) => {
 
 
 // Check whether a student can submit complaints
-export const ensureStudentCanSubmitComplaint = async (userId) => {
-    const user = await User.findById(userId);
+export const ensureStudentCanSubmitComplaint = async (userId, currentUser = null) => {
+    const user = currentUser || await User.findById(userId);
 
     if (!user) {
         throw new ApiError(404, "User not found");
@@ -126,10 +125,12 @@ export const ensureStudentCanSubmitComplaint = async (userId) => {
         user.complaintBlockedUntil &&
         user.complaintBlockedUntil <= now
     ) {
-        user.invalidImageStrikes = 0;
-        user.complaintBlockedUntil = null;
-
-        await user.save();
+        await User.findByIdAndUpdate(userId, {
+            $set: {
+                invalidImageStrikes: 0,
+                complaintBlockedUntil: null,
+            },
+        });
     }
 };
 
@@ -273,9 +274,7 @@ const createComplaint = async (data, file, user) => {
 
     try {
 
-        await ensureStudentCanSubmitComplaint(user.id);
-
-        // Check monthly complaint submission limit
+        await ensureStudentCanSubmitComplaint(user.id, user);
         await ensureMonthlyComplaintLimit(user.id);
 
 
@@ -308,48 +307,20 @@ const createComplaint = async (data, file, user) => {
                     isActive: true,
                 });
 
-        // Run independent work together while preserving image validation.
-        const validationPromise = (async () => {
-            const alreadyValidated = await isComplaintImageValidationTokenValid(
+        const [tokenIsValid, assignedManagement] = await Promise.all([
+            isComplaintImageValidationTokenValid(
                 file,
                 user.id,
                 data.imageValidationToken
-            );
-            return alreadyValidated
-                ? { status: "valid" }
-                : validateComplaintImage(file);
-        })();
-
-        const [aiResult, assignedManagement] = await Promise.all([
-            validationPromise,
+            ),
             assignedManagementQuery,
         ]);
 
-        if (aiResult.status === "invalid") {
-            const strikeResult = await recordInvalidImageStrike(user.id);
-
-            if (strikeResult.blocked) {
-                throw new ApiError(
-                    403,
-                    `You have submitted 10 invalid images. Your complaint submissions are blocked for 7 days, until ${strikeResult.blockedUntil.toLocaleString("en-IN")}.`
-                );
-            }
-
-            throw new ApiError(
-                400,
-                `${aiResult.reason || "Invalid complaint image"}. Warning: ${strikeResult.strikes}/10 invalid image attempts.`
-            );
-        }
-
-        if (aiResult.status === "uncertain") {
+        if (!tokenIsValid) {
             throw new ApiError(
                 422,
-                "Unable to verify this image. Please capture another photo."
+                "AI image validation is required for this photo. Generate the report with FixBee AI, or retake the photo and validate it again."
             );
-        }
-
-        if (aiResult.status !== "valid") {
-            throw new ApiError(503, "Image validation failed");
         }
 
         if (!assignedManagement) {
@@ -471,7 +442,7 @@ const getMyComplaints = async (user, page = 1, limit = 10) => {
 
     const complaints = await Complaint.find(filter)
         .select(
-            "title description locationType category imageUrl severity status createdAt updatedAt resolvedAt resolutionPhoto rejectionReason statusHistory likesCount likedBy additionalInfo assignedManagement"
+            "title description locationType category imageUrl severity status createdAt updatedAt resolvedAt resolutionPhoto rejectionReason statusHistory likesCount likedBy additionalInfo assignedManagement student"
         )
         .populate("assignedManagement", "name email role")
         .populate("additionalInfo.sender", "name role")

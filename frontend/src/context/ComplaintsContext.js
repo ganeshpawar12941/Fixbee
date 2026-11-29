@@ -35,14 +35,19 @@ const fetchAllPages = async (endpoint, params = {}) => {
 const withCurrentStudent = (complaint, user) => {
   const ownerId = getId(complaint.student);
   const currentUserId = getId(user);
+  const isCurrentUserOwner = Boolean(
+    ownerId
+    && currentUserId
+    && String(ownerId) === String(currentUserId)
+  );
   return {
     ...complaint,
     student: complaint.student && typeof complaint.student === 'object'
       ? complaint.student
-      : ownerId === currentUserId
+      : isCurrentUserOwner
       ? { ...user, _id: currentUserId }
       : complaint.student,
-    isOwner: complaint.isOwner || String(ownerId || '') === String(currentUserId || ''),
+    isOwner: complaint.isOwner || isCurrentUserOwner,
     additionalInfo: (complaint.additionalInfo || []).map((entry) => ({
       ...entry,
       senderName: entry.senderName || entry.sender?.name || entry.senderRole || 'Campus user',
@@ -171,6 +176,12 @@ export const ComplaintsProvider = ({ children }) => {
   const refreshLocalData = async () => {
     if (!user) return;
     await Promise.all([loadFeed(), loadAccountData()]);
+  };
+
+  const refreshStudentDashboard = async () => {
+    if (user?.role !== 'student') return;
+    const response = await apiService.get('/dashboard/student');
+    setStudentDashboard(response.data);
   };
 
   const refreshAfterMutation = (action) => {
@@ -405,6 +416,19 @@ export const ComplaintsProvider = ({ children }) => {
     setNotifications((current) => current.map((notification) => ({ ...notification, isRead: true })));
   };
 
+  const fetchAdminUsers = async (params = {}) => {
+    const response = await apiService.get('/admin/users', params);
+    return response.data;
+  };
+
+  const updateUserRole = async (userId, role, wardenType = null) => {
+    const response = await apiService.patch(`/admin/users/${userId}/role`, {
+      role,
+      wardenType,
+    });
+    return response.data;
+  };
+
   return (
     <ComplaintsContext.Provider
       value={{
@@ -413,6 +437,7 @@ export const ComplaintsProvider = ({ children }) => {
         notifications,
         unreadNotificationsCount: notifications.filter((notification) => !notification.isRead).length,
         refreshLocalData,
+        refreshStudentDashboard,
         sortBy,
         setSortBy,
         activeCategory,
@@ -439,6 +464,8 @@ export const ComplaintsProvider = ({ children }) => {
         getAdminAnalyticsData,
         markNotificationRead,
         markAllNotificationsRead,
+        fetchAdminUsers,
+        updateUserRole,
       }}
     >
       {children}
