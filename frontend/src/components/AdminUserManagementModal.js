@@ -25,6 +25,7 @@ const WARDEN_TYPES = [
   { value: 'boys_hostel', label: "Boys' Hostel" },
   { value: 'girls_hostel', label: "Girls' Hostel" },
 ];
+const PAGE_SIZE = 10;
 
 export default function AdminUserManagementModal({ visible, onClose, currentUserId }) {
   const insets = useSafeAreaInsets();
@@ -32,9 +33,8 @@ export default function AdminUserManagementModal({ visible, onClose, currentUser
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [limit] = useState(10);
   const [users, setUsers] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 1 });
+  const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 });
   const [drafts, setDrafts] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -56,13 +56,13 @@ export default function AdminUserManagementModal({ visible, onClose, currentUser
       const response = await fetchAdminUsers({
         search: debouncedSearch,
         page: targetPage,
-        limit,
+        limit: PAGE_SIZE,
       });
       const nextUsers = response?.users || [];
       setUsers(nextUsers);
       setPagination(response?.pagination || {
         page: targetPage,
-        limit,
+        limit: PAGE_SIZE,
         total: nextUsers.length,
         totalPages: 1,
       });
