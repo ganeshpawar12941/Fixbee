@@ -81,7 +81,7 @@ export default function HomeScreen({
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await refreshLocalData();
+      await refreshLocalData({ resetFeedFilters: true });
     } catch (error) {
       showAlert('Unable to refresh', error.message || 'Please try again.');
     } finally {
@@ -174,7 +174,9 @@ export default function HomeScreen({
           activeOpacity={0.8}
         >
           <Ionicons name="swap-vertical-outline" size={15} color={Colors.textPrimary} />
-          <Text style={styles.filterActionText}>Sort: {sortLabels[sortBy] || 'Latest'}</Text>
+          <Text style={styles.filterActionText}>
+            Sort: {sortLabels[sortBy] || sortLabels.most_liked}
+          </Text>
           <Ionicons name="chevron-down" size={13} color={Colors.textMuted} />
         </TouchableOpacity>
       </View>
@@ -276,7 +278,7 @@ export default function HomeScreen({
                   location: 'all',
                   status: 'all',
                   severity: 'all',
-                  sortBy: 'newest',
+                  sortBy: 'most_liked',
                 })}
                 activeOpacity={0.8}
               >
@@ -302,7 +304,7 @@ export default function HomeScreen({
                   {renderFilterGroup('Severity', severityOptions, draftFilters.severity, (value) => (
                     setDraftFilters((current) => ({ ...current, severity: value }))
                   ))}
-                  {renderFilterGroup('Sort by', [
+                  {renderFilterGroup(`Sort by: ${sortLabels[draftFilters.sortBy] || 'Most Liked'}`, [
                     { id: 'newest', label: 'Latest' },
                     { id: 'oldest', label: 'Oldest' },
                     { id: 'most_liked', label: 'Most Liked' },

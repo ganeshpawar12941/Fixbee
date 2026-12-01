@@ -17,6 +17,7 @@ import { Colors, StatusPills } from '../theme/colors';
 import { useAuth } from '../context/AuthContext';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
+import ImageViewerModal from '../components/ImageViewerModal';
 
 export default function ComplaintDetailModal({
   visible,
@@ -30,6 +31,7 @@ export default function ComplaintDetailModal({
   const { complaints, addAdditionalInfo, getComplaintDetails } = useComplaints();
   const [additionalInfoText, setAdditionalInfoText] = React.useState('');
   const [savingInfo, setSavingInfo] = React.useState(false);
+  const [viewerImage, setViewerImage] = React.useState(null);
   const complaintId = complaint?._id || complaint?.id;
   const currentUserId = user?._id || user?.id;
   const getId = (value) => (
@@ -101,6 +103,7 @@ export default function ComplaintDetailModal({
   };
 
   return (
+    <>
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={[styles.modalContainer, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
@@ -170,14 +173,24 @@ export default function ComplaintDetailModal({
           {/* Main Complaint Image */}
           {currentComplaint.imageUrl && (
             <View style={styles.imageCard}>
-              <Image
-                source={{ uri: currentComplaint.imageUrl }}
-                style={styles.mainImage}
-                resizeMode="cover"
-              />
+              <TouchableOpacity
+                onPress={() => setViewerImage({
+                  uri: currentComplaint.imageUrl,
+                  caption: 'Complaint photo',
+                })}
+                activeOpacity={0.9}
+                accessibilityRole="button"
+                accessibilityLabel="View complaint photo full screen"
+              >
+                <Image
+                  source={{ uri: currentComplaint.imageUrl }}
+                  style={styles.mainImage}
+                  resizeMode="cover"
+                />
+              </TouchableOpacity>
               <View style={styles.imageCaptionBar}>
                 <Ionicons name="camera" size={12} color={Colors.textMuted} />
-                <Text style={styles.imageCaptionText}>Incident Photograph Submitted by Student</Text>
+                <Text style={styles.imageCaptionText}>Tap photo to zoom</Text>
               </View>
             </View>
           )}
@@ -189,11 +202,22 @@ export default function ComplaintDetailModal({
                 <Ionicons name="checkmark-done-circle" size={18} color="#22C55E" />
                 <Text style={styles.resolutionTitle}>Official Repair Verification Evidence</Text>
               </View>
-              <Image
-                source={{ uri: currentComplaint.resolutionPhoto }}
-                style={styles.resolutionImage}
-                resizeMode="cover"
-              />
+              <TouchableOpacity
+                onPress={() => setViewerImage({
+                  uri: currentComplaint.resolutionPhoto,
+                  caption: 'Resolution proof',
+                })}
+                activeOpacity={0.9}
+                accessibilityRole="button"
+                accessibilityLabel="View resolution photo full screen"
+              >
+                <Image
+                  source={{ uri: currentComplaint.resolutionPhoto }}
+                  style={styles.resolutionImage}
+                  resizeMode="cover"
+                />
+              </TouchableOpacity>
+              <Text style={styles.imageCaptionText}>Tap photo to zoom</Text>
               <Text style={styles.resolvedTimestampText}>
                 Resolved on {formatTime(currentComplaint.resolvedAt)}
               </Text>
@@ -293,6 +317,13 @@ export default function ComplaintDetailModal({
         )}
       </KeyboardAvoidingView>
     </Modal>
+    <ImageViewerModal
+      visible={Boolean(viewerImage)}
+      imageUri={viewerImage?.uri}
+      caption={viewerImage?.caption}
+      onClose={() => setViewerImage(null)}
+    />
+    </>
   );
 }
 

@@ -81,10 +81,10 @@ export const ComplaintsProvider = ({ children }) => {
     sortBy,
   }), [activeCategory, activeLocation, activeStatus, activeSeverity, searchQuery, sortBy]);
 
-  const loadFeed = async () => {
+  const loadFeed = async (params = feedParams) => {
     if (!user) return;
     const requestId = ++feedRequestId.current;
-    const { rows } = await fetchAllPages('/complaints/feed', feedParams);
+    const { rows } = await fetchAllPages('/complaints/feed', params);
     if (requestId === feedRequestId.current) {
       setFeedItems((current) => {
         const existingDetails = new Map(current.map((item) => [String(getId(item)), item]));
@@ -173,9 +173,26 @@ export const ComplaintsProvider = ({ children }) => {
     }
   };
 
-  const refreshLocalData = async () => {
+  const refreshLocalData = async ({ resetFeedFilters = false } = {}) => {
     if (!user) return;
-    await Promise.all([loadFeed(), loadAccountData()]);
+    let params = feedParams;
+    if (resetFeedFilters) {
+      params = {
+        category: undefined,
+        locationType: undefined,
+        status: undefined,
+        severity: undefined,
+        search: undefined,
+        sortBy: 'most_liked',
+      };
+      setActiveCategory('all');
+      setActiveLocation('all');
+      setActiveStatus('all');
+      setActiveSeverity('all');
+      setSearchQuery('');
+      setSortBy('most_liked');
+    }
+    await Promise.all([loadFeed(params), loadAccountData()]);
   };
 
   const refreshStudentDashboard = async () => {
