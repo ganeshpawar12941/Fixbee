@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import * as Location from 'expo-location';
 import {
   StyleSheet,
   Text,
@@ -16,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors, Categories, LocationTypes, SeverityLevels } from '../theme/colors';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
+import { isInsideCampus } from '../utils/campusGeofence';
 
 export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdit }) {
   const showAlert = useFixbeeAlert();
@@ -53,11 +55,14 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
   const [imageValidationToken, setImageValidationToken] = useState(null);
   const submissionInProgress = useRef(false);
   const imageUriRef = useRef(imageUri);
+  const complaintCoordinatesRef = useRef(null);
   const aiValidationRequired = !isEditing && !imageValidationToken;
   const submissionUnavailable = reachedMonthlyLimit || isActiveStrikeBlock || aiValidationRequired;
 
   useEffect(() => {
     setImageUri(complaintToEdit?.imageUrl || null);
+    complaintCoordinatesRef.current = null;
+    imageUriRef.current = complaintToEdit?.imageUrl || null;
     setTitle(complaintToEdit?.title || '');
     setDescription(complaintToEdit?.description || '');
     setCategory(complaintToEdit?.category || 'electrical');
@@ -80,8 +85,12 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
   const takePhoto = async () => {
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
+
       if (status !== 'granted') {
-        showAlert('Permission Denied', 'Camera permission is required to photograph campus issues.');
+        showAlert(
+          'Permission Denied',
+          'Camera permission is required to photograph campus issues.'
+        );
         return;
       }
 
@@ -93,58 +102,181 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const nextImageUri = result.assets[0].uri;
+
         imageUriRef.current = nextImageUri;
         setImageUri(nextImageUri);
+
+        // Invalidate previous AI and GPS verification
+        complaintCoordinatesRef.current = null;
         setImageValidationToken(null);
+
         setSubmissionNotice(null);
+        setTitle('');
+        setDescription('');
       }
-    } catch {
-      showAlert('Error', 'Failed to capture photo');
+    } catch (error) {
+      console.error('Photo capture error:', error);
+      showAlert('Error', 'Failed to capture photo.');
     }
   };
 
   // AI Auto-Fill Trigger
   const handleAIGenerate = async () => {
     if (!isEditing && !imageUri) {
-      showAlert('Photo Required', 'Please attach an issue photo before using FixBee AI assist.');
+      showAlert(
+        'Photo Required',
+        'Please attach an issue photo before using FixBee AI assist.'
+      );
       return;
     }
 
     if (!quickPrompt.trim()) {
-      showAlert('Quick Clue Required', 'Please type a short clue (e.g., "water dripping from ceiling in Room 204") so AI can generate the report.');
+      showAlert(
+        'Quick Clue Required',
+        'Please type a short clue so AI can generate the report.'
+      );
       return;
     }
 
     setIsGeneratingAI(true);
     setSubmissionNotice(null);
+
     try {
       const imageToValidate = imageUri;
-      const result = await generateAIDetails(imageToValidate, quickPrompt);
-      if (!result.success || !result.data) {
-        throw new Error('FixBee AI did not return validated complaint details. Please try again.');
-      }
-      if (imageUriRef.current !== imageToValidate) {
-        throw new Error('The photo changed during validation. Generate the report again for the new photo.');
-      }
-      if (typeof result.data.validationToken !== 'string' || !result.data.validationToken) {
-        throw new Error('AI validated the photo but did not return a verification token. Please try again.');
+
+      // Clear previous verification before starting a new attempt
+      complaintCoordinatesRef.current = null;
+      setImageValidationToken(null);
+
+      if (!isEditing) {
+        // 1. Check GPS services
+        const servicesEnabled = await Location.hasServicesEnabledAsync();
+
+        if (!servicesEnabled) {
+          throw new Error(
+            'Please enable your phone GPS/location and try again.'
+          );
+        }
+
+        // 2. Request location permission
+        const permission =
+          await Location.requestForegroundPermissionsAsync();
+
+        if (permission.status !== 'granted') {
+          throw new Error(
+            'Location permission is required to verify that you are inside the college campus.'
+          );
+        }
+
+        // 3. Retrieve current GPS location
+        const currentLocation = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+
+        const { latitude, longitude, accuracy } = currentLocation.coords;
+
+        // 4. Check GPS accuracy
+        if (
+          accuracy === null ||
+          accuracy === undefined ||
+          accuracy > 50
+        ) {
+          throw new Error(
+            'GPS accuracy is too low. Please move to an open area and try again.'
+          );
+        }
+
+        // 5. Verify campus boundary
+        if (!isInsideCampus(latitude, longitude)) {
+          throw new Error(
+            'You are outside the college campus. Please enter the campus to validate and submit your complaint.'
+          );
+        }
+
+        // 6. Store verified coordinates
+        complaintCoordinatesRef.current = {
+          latitude,
+          longitude,
+          accuracy,
+        };
       }
 
+      // 7. Check whether photo changed
+      if (imageUriRef.current !== imageToValidate) {
+        throw new Error(
+          'The photo changed. Please generate the report again.'
+        );
+      }
+
+      // 8. GPS passed. Now call Gemini.
+      const result = await generateAIDetails(
+        imageToValidate,
+        quickPrompt
+      );
+
+      if (!result.success || !result.data) {
+        throw new Error(
+          'FixBee AI did not return validated complaint details. Please try again.'
+        );
+      }
+
+      // 9. Verify photo has not changed during AI processing
+      if (imageUriRef.current !== imageToValidate) {
+        throw new Error(
+          'The photo changed during validation. Generate the report again for the new photo.'
+        );
+      }
+
+      if (
+        typeof result.data.validationToken !== 'string' ||
+        !result.data.validationToken
+      ) {
+        throw new Error(
+          'AI validated the photo but did not return a verification token. Please try again.'
+        );
+      }
+
+      // 10. Populate AI-generated details
       setTitle(result.data.title || '');
       setDescription(result.data.description || '');
-      if (result.data.category) setCategory(result.data.category);
-      if (result.data.locationType) setLocationType(result.data.locationType);
-      if (result.data.severity) setSeverity(result.data.severity);
+
+      if (result.data.category) {
+        setCategory(result.data.category);
+      }
+
+      if (result.data.locationType) {
+        setLocationType(result.data.locationType);
+      }
+
+      if (result.data.severity) {
+        setSeverity(result.data.severity);
+      }
+
       setImageValidationToken(result.data.validationToken);
-      showAlert('AI Generated', 'Title, description, category, and severity populated automatically. Review and make any adjustments!');
+
+      showAlert(
+        'AI Generated',
+        'Title, description, category, and severity populated automatically. Review and make any adjustments!'
+      );
+
     } catch (err) {
       setImageValidationToken(null);
+      complaintCoordinatesRef.current = null;
+
       refreshDashboardAfterRejection(err);
+
       setSubmissionNotice({
-        title: err.status === 422 ? 'Image Needs a Clearer View' : 'AI Notice',
+        title: err.status === 422
+          ? 'Image Needs a Clearer View'
+          : 'AI Notice',
         message: err.message || 'Unable to auto-generate details. Please fill manually.',
       });
-      showAlert('AI Notice', err.message || 'Unable to auto-generate details. Please fill manually.');
+
+      showAlert(
+        'AI Notice',
+        err.message || 'Unable to auto-generate details. Please fill manually.'
+      );
+
     } finally {
       setIsGeneratingAI(false);
     }
@@ -171,7 +303,10 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
     }
 
     if (!isEditing && !imageUri) {
-      showAlert('Photo Evidence Missing', 'A clear photograph of the defect is required to submit a complaint.');
+      showAlert(
+        'Photo Evidence Missing',
+        'A clear photograph of the defect is required to submit a complaint.'
+      );
       return;
     }
 
@@ -184,32 +319,55 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
     }
 
     if (title.trim().length < 5) {
-      showAlert('Title Too Short', 'Complaint title must be at least 5 characters long.');
+      showAlert(
+        'Title Too Short',
+        'Complaint title must be at least 5 characters long.'
+      );
       return;
     }
 
     if (title.trim().length > 120) {
-      showAlert('Title Too Long', 'Complaint title cannot exceed 120 characters.');
+      showAlert(
+        'Title Too Long',
+        'Complaint title cannot exceed 120 characters.'
+      );
       return;
     }
 
     if (description.trim().length < 10) {
-      showAlert('Description Too Short', 'Please provide a descriptive explanation (minimum 10 characters).');
+      showAlert(
+        'Description Too Short',
+        'Please provide a descriptive explanation (minimum 10 characters).'
+      );
       return;
     }
 
     submissionInProgress.current = true;
     setIsSubmitting(true);
     setSubmissionNotice(null);
+
     try {
       if (isEditing) {
-        await updateComplaint(complaintToEdit._id || complaintToEdit.id, {
-          title: title.trim(),
-          description: description.trim(),
-          category,
-          severity,
-        });
+        await updateComplaint(
+          complaintToEdit._id || complaintToEdit.id,
+          {
+            title: title.trim(),
+            description: description.trim(),
+            category,
+            severity,
+          }
+        );
       } else {
+        // 1. Retrieve previously verified GPS coordinates
+        const coordinates = complaintCoordinatesRef.current;
+
+        if (!coordinates) {
+          throw new Error(
+            'Campus location verification is missing. Please run FixBee AI validation again.'
+          );
+        }
+
+        // 2. Submit complaint with verified GPS coordinates
         await createComplaint({
           title: title.trim(),
           description: description.trim(),
@@ -218,9 +376,14 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
           severity,
           imageUrl: imageUri,
           imageValidationToken,
+
+          latitude: coordinates.latitude,
+          longitude: coordinates.longitude,
+          accuracy: coordinates.accuracy,
         });
       }
 
+      // 3. Show success message
       showAlert(
         isEditing ? 'Complaint Updated' : 'Complaint Submitted',
         isEditing
@@ -230,25 +393,37 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
           {
             text: 'View Feed',
             onPress: () => {
-              if (onSuccessNavigation) onSuccessNavigation();
+              if (onSuccessNavigation) {
+                onSuccessNavigation();
+              }
             },
           },
         ]
       );
+
     } catch (err) {
       if (!isEditing && err.status === 422) {
         setImageValidationToken(null);
       }
+
       refreshDashboardAfterRejection(err);
+
       const message = err.message || 'Failed to submit complaint.';
+
       setSubmissionNotice({
-        title: err.status === 422 ? 'Image Needs Review' : 'Submission Error',
+        title: err.status === 422
+          ? 'Image Needs Review'
+          : 'Submission Error',
         message,
       });
+
       showAlert(
-        err.status === 422 ? 'Image Needs Review' : 'Submission Error',
+        err.status === 422
+          ? 'Image Needs Review'
+          : 'Submission Error',
         message
       );
+
     } finally {
       submissionInProgress.current = false;
       setIsSubmitting(false);
@@ -565,12 +740,12 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
                 {isActiveStrikeBlock
                   ? 'Active Strike — Submissions Blocked'
                   : reachedMonthlyLimit
-                  ? 'Monthly Report Limit Reached'
-                  : aiValidationRequired
-                  ? 'AI Validation Required'
-                  : isEditing
-                  ? 'Save Complaint Changes'
-                  : 'Buzz Issue to FixBee Feed'}
+                    ? 'Monthly Report Limit Reached'
+                    : aiValidationRequired
+                      ? 'AI Validation Required'
+                      : isEditing
+                        ? 'Save Complaint Changes'
+                        : 'Buzz Issue to FixBee Feed'}
               </Text>
               {submissionUnavailable ? (
                 <Ionicons

@@ -31,7 +31,12 @@ async function authenticateWithGoogle(idToken) {
             idToken,
             audience: acceptedAudiences,
         });
-    } catch {
+    } catch (error) {
+        console.error(
+            "Google ID token verification failed:",
+            error.message
+        );
+
         throw new ApiError(401, "Invalid Google ID token");
     }
 

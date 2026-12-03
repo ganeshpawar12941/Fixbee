@@ -8,6 +8,7 @@ import {
 } from "./ai.service.js";
 import { createNotificationSafely } from "./notification.service.js";
 import { sendEmailSafely } from "./email.service.js";
+import { isInsideCampus } from "../utils/campusGeofence.js";
 
 const MANAGEMENT_ROLES = [
     "warden",
@@ -273,23 +274,68 @@ const createComplaint = async (data, file, user) => {
     }
 
     try {
-
         await ensureStudentCanSubmitComplaint(user.id, user);
         await ensureMonthlyComplaintLimit(user.id);
-
 
         const {
             title,
             description,
             category,
             locationType,
-            severity
         } = data;
 
+        // 1. Validate complaint location type
         if (!["boys_hostel", "girls_hostel", "campus"].includes(locationType)) {
             throw new ApiError(400, "Invalid complaint location");
         }
 
+        // 2. Validate GPS coordinates
+        if (
+            data.latitude === undefined ||
+            data.longitude === undefined ||
+            data.accuracy === undefined ||
+            String(data.latitude).trim() === "" ||
+            String(data.longitude).trim() === "" ||
+            String(data.accuracy).trim() === ""
+        ) {
+            throw new ApiError(400, "GPS coordinates and accuracy are required");
+        }
+
+        const latitude = Number(data.latitude);
+        const longitude = Number(data.longitude);
+        const accuracy = Number(data.accuracy);
+
+        if (
+            !Number.isFinite(latitude) ||
+            !Number.isFinite(longitude) ||
+            !Number.isFinite(accuracy) ||
+            latitude < -90 ||
+            latitude > 90 ||
+            longitude < -180 ||
+            longitude > 180 ||
+            accuracy < 0
+        ) {
+            throw new ApiError(400, "Invalid GPS coordinates or accuracy");
+        }
+
+        // 3. Check GPS accuracy
+        if (accuracy > 50) {
+            throw new ApiError(
+                422,
+                "GPS accuracy is too low. Please try again in an open area."
+            );
+        }
+
+        // 4. Verify student is inside the college campus
+        // Applies to campus, boys_hostel and girls_hostel complaints.
+        if (!isInsideCampus(latitude, longitude)) {
+            throw new ApiError(
+                403,
+                "You must be inside the college campus to submit a complaint."
+            );
+        }
+
+        // 5. Find the management member responsible for this location
         const assignedManagementQuery = locationType === "boys_hostel"
             ? User.findOne({
                 role: "warden",
@@ -307,6 +353,7 @@ const createComplaint = async (data, file, user) => {
                     isActive: true,
                 });
 
+        // 6. Validate AI image token and find assigned management
         const [tokenIsValid, assignedManagement] = await Promise.all([
             isComplaintImageValidationTokenValid(
                 file,
@@ -330,20 +377,28 @@ const createComplaint = async (data, file, user) => {
             );
         }
 
-        // 4. Upload validated image to Cloudinary
+        // 7. Upload validated image to Cloudinary
         const uploadedImage = await uploadImage(
             file.path,
             "fixbee/complaints"
         );
 
-        // 5. Create complaint in MongoDB
+        // 8. Create complaint in MongoDB
         const complaint = await Complaint.create({
             title,
             description,
             category,
             locationType,
+
+            // GPS location
+            coordinates: {
+                latitude,
+                longitude,
+                accuracy,
+            },
+
             imageUrl: uploadedImage.url,
-            severity: severity || "medium",
+            severity: data.severity || "medium",
             student: user.id,
             assignedManagement: assignedManagement._id,
 
@@ -359,7 +414,7 @@ const createComplaint = async (data, file, user) => {
             ],
         });
 
-        // Save both in-app notifications together; email delivery is non-blocking.
+        // 9. Save in-app notifications
         await Promise.all([
             createNotificationSafely({
                 recipient: user.id,
@@ -377,51 +432,53 @@ const createComplaint = async (data, file, user) => {
             }),
         ]);
 
+        // 10. Send student email (non-blocking)
         void sendEmailSafely({
             to: user.email,
             subject: "Fixbee - Complaint Submitted Successfully",
             html: `
-        <h2>Complaint Submitted Successfully!</h2>
-        <p>Hello ${user.name},</p>
-        <p>Your complaint has been successfully submitted on Fixbee.</p>
+                <h2>Complaint Submitted Successfully!</h2>
+                <p>Hello ${user.name},</p>
+                <p>Your complaint has been successfully submitted on Fixbee.</p>
 
-        <h3>Complaint Details</h3>
-        <p><strong>Title:</strong> ${complaint.title}</p>
-        <p><strong>Category:</strong> ${complaint.category}</p>
-        <p><strong>Severity:</strong> ${complaint.severity}</p>
-        <p><strong>Status:</strong> ${complaint.status}</p>
+                <h3>Complaint Details</h3>
+                <p><strong>Title:</strong> ${complaint.title}</p>
+                <p><strong>Category:</strong> ${complaint.category}</p>
+                <p><strong>Severity:</strong> ${complaint.severity}</p>
+                <p><strong>Status:</strong> ${complaint.status}</p>
 
-        <p>You will receive updates when management reviews your complaint.</p>
-        <br/>
-        <p>Regards,<br/>Fixbee Team</p>
-    `,
+                <p>You will receive updates when management reviews your complaint.</p>
+                <br/>
+                <p>Regards,<br/>Fixbee Team</p>
+            `,
         });
 
+        // 11. Send management email (non-blocking)
         void sendEmailSafely({
             to: assignedManagement.email,
             subject: "Fixbee - New Complaint Assigned",
             html: `
-        <h2>New Complaint Assigned</h2>
-        <p>Hello ${assignedManagement.name},</p>
-        <p>A new campus maintenance or cleanliness complaint has been assigned to you.</p>
+                <h2>New Complaint Assigned</h2>
+                <p>Hello ${assignedManagement.name},</p>
+                <p>A new campus maintenance or cleanliness complaint has been assigned to you.</p>
 
-        <h3>Complaint Details</h3>
-        <p><strong>Title:</strong> ${complaint.title}</p>
-        <p><strong>Description:</strong> ${complaint.description}</p>
-        <p><strong>Category:</strong> ${complaint.category}</p>
-        <p><strong>Severity:</strong> ${complaint.severity}</p>
-        <p><strong>Location:</strong> ${complaint.locationType}</p>
+                <h3>Complaint Details</h3>
+                <p><strong>Title:</strong> ${complaint.title}</p>
+                <p><strong>Description:</strong> ${complaint.description}</p>
+                <p><strong>Category:</strong> ${complaint.category}</p>
+                <p><strong>Severity:</strong> ${complaint.severity}</p>
+                <p><strong>Location:</strong> ${complaint.locationType}</p>
 
-        <p>Please log in to Fixbee to review this complaint.</p>
-        <br/>
-        <p>Regards,<br/>Fixbee Team</p>
-    `,
+                <p>Please log in to Fixbee to review this complaint.</p>
+                <br/>
+                <p>Regards,<br/>Fixbee Team</p>
+            `,
         });
 
         return complaint;
 
     } finally {
-        // 6. Always remove temporary image
+        // 12. Always remove temporary image
         await fs.unlink(file.path).catch(() => { });
     }
 };
@@ -806,9 +863,9 @@ const addAdditionalInfo = async (
     // Send email to the opposite party
     if (recipient) {
         sendUserEmailInBackground(recipient, (recipientUser) => ({
-                to: recipientUser.email,
-                subject: `Fixbee - ${notificationTitle}`,
-                html: `
+            to: recipientUser.email,
+            subject: `Fixbee - ${notificationTitle}`,
+            html: `
                 <h2>${notificationTitle}</h2>
 
                 <p>Hello ${recipientUser.name},</p>
@@ -944,9 +1001,9 @@ export const updateComplaintStatus = async (complaintId, newStatus, user) => {
 
     // 10. Send status update email to student
     sendUserEmailInBackground(complaint.student, (student) => ({
-            to: student.email,
-            subject: `Fixbee - Complaint ${formattedStatus}`,
-            html: `
+        to: student.email,
+        subject: `Fixbee - Complaint ${formattedStatus}`,
+        html: `
             <h2>Complaint Status Updated</h2>
 
             <p>Hello ${student.name},</p>
@@ -1067,9 +1124,9 @@ export const resolveComplaint = async (
 
         // Send resolution email to student
         sendUserEmailInBackground(complaint.student, (student) => ({
-                to: student.email,
-                subject: "Fixbee - Your Complaint Has Been Resolved",
-                html: `
+            to: student.email,
+            subject: "Fixbee - Your Complaint Has Been Resolved",
+            html: `
             <h2>Your Complaint Has Been Resolved!</h2>
 
             <p>Hello ${student.name},</p>

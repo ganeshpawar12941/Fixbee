@@ -32,7 +32,14 @@
           "color": "#FFB800",
           "icon": "./assets/android-icon-monochrome.png"
         }
-      ]
+
+      ],
+      [
+    "expo-location",
+    {
+      "locationWhenInUsePermission": "Fixbee needs your location to verify that you are inside the college campus when submitting complaints."
+    }
+  ]
     ],
     "extra": {
       "eas": {

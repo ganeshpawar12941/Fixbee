@@ -298,21 +298,37 @@ export const ComplaintsProvider = ({ children }) => {
     return result;
   };
 
-  const createComplaint = async (complaintData) => {
-    if (user?.role !== 'student') throw new Error('Only students can submit complaints.');
-    const formData = await createImageFormData(complaintData.imageUrl, 'complaintImage', {
+const createComplaint = async (complaintData) => {
+  if (user?.role !== 'student') {
+    throw new Error('Only students can submit complaints.');
+  }
+
+  const formData = await createImageFormData(
+    complaintData.imageUrl,
+    'complaintImage',
+    {
       title: complaintData.title,
       description: complaintData.description,
       category: complaintData.category,
       locationType: complaintData.locationType,
       severity: complaintData.severity,
       imageValidationToken: complaintData.imageValidationToken,
-    });
-    const response = await apiService.post('/complaints', formData, true);
-    replaceComplaint(response.data);
-    refreshAfterMutation('complaint submission');
-    return response.data;
-  };
+
+      // GPS coordinates
+      latitude: complaintData.latitude,
+      longitude: complaintData.longitude,
+      accuracy: complaintData.accuracy,
+    }
+  );
+
+  const response = await apiService.post('/complaints', formData, true);
+
+  replaceComplaint(response.data);
+  refreshAfterMutation('complaint submission');
+
+  return response.data;
+};
+
 
   const generateAIDetails = async (imageUri, shortPrompt) => {
     const formData = await createImageFormData(imageUri, 'complaintImage', {

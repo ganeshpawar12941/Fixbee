@@ -27,7 +27,26 @@ const complaintSchema = new mongoose.Schema(
             required: true,
         },
 
-        // Complaint category
+        // GPS coordinates where the complaint was reported
+        coordinates: {
+            latitude: {
+                type: Number,
+                required: true,
+                min: -90,
+                max: 90,
+            },
+            longitude: {
+                type: Number,
+                required: true,
+                min: -180,
+                max: 180,
+            },
+            accuracy: {
+                type: Number,
+                required: true,
+                min: 0,
+            },
+        },
         // Complaint category
         category: {
             type: String,
@@ -233,6 +252,7 @@ const complaintSchema = new mongoose.Schema(
                 default: null,
             },
         },
+
     },
     {
         timestamps: true,
