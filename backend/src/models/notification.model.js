@@ -33,8 +33,14 @@ const notificationSchema = new mongoose.Schema(
                 "complaint_resolved",
                 "complaint_rejected",
                 "account_role_changed",
+                "connectivity_restored",
             ],
             required: true,
+        },
+
+        connectivityEventId: {
+            type: String,
+            trim: true,
         },
 
         relatedComplaint: {
@@ -55,6 +61,15 @@ const notificationSchema = new mongoose.Schema(
 
 // Efficiently fetch a user's notifications
 notificationSchema.index({ recipient: 1, createdAt: -1 });
+notificationSchema.index(
+    { recipient: 1, connectivityEventId: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            connectivityEventId: { $type: "string" },
+        },
+    }
+);
 
 const Notification = mongoose.model(
     "Notification",

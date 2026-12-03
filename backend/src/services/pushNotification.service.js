@@ -10,6 +10,7 @@ const sendPushNotification = async ({
     message,
     type,
     relatedComplaint = null,
+    navigationTarget = null,
 }) => {
     try {
         const user = await User.findById(recipient).select("pushTokens");
@@ -31,6 +32,7 @@ const sendPushNotification = async ({
                 relatedComplaint: relatedComplaint
                     ? relatedComplaint.toString()
                     : null,
+                ...(navigationTarget ? { navigationTarget } : {}),
             },
         }));
 

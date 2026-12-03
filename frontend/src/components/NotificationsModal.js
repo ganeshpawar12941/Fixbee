@@ -13,7 +13,12 @@ import { Colors } from '../theme/colors';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
 
-export default function NotificationsModal({ visible, onClose, onSelectComplaint }) {
+export default function NotificationsModal({
+  visible,
+  onClose,
+  onSelectComplaint,
+  onOpenSavedDrafts,
+}) {
   const showAlert = useFixbeeAlert();
   const insets = useSafeAreaInsets();
   const {
@@ -38,6 +43,8 @@ export default function NotificationsModal({ visible, onClose, onSelectComplaint
         return { name: 'close-circle', color: '#EF4444' };
       case 'account_role_changed':
         return { name: 'person-circle', color: Colors.primary };
+      case 'connectivity_restored':
+        return { name: 'cloud-done', color: '#22C55E' };
       default:
         return { name: 'notifications', color: Colors.primary };
     }
@@ -46,6 +53,11 @@ export default function NotificationsModal({ visible, onClose, onSelectComplaint
   const handleNotificationPress = async (notif) => {
     try {
       await markNotificationRead(notif._id || notif.id);
+      if (notif.type === 'connectivity_restored') {
+        onClose();
+        onOpenSavedDrafts?.();
+        return;
+      }
       if (notif.relatedComplaint && onSelectComplaint) {
         const relatedId = getId(notif.relatedComplaint);
         const complaint = await getComplaintDetails(relatedId);

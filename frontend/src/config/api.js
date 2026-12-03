@@ -154,37 +154,55 @@ class ApiService {
   }
 
   async request(endpoint, options = {}, canRefresh = true) {
-    const isFormData = options.body instanceof FormData;
+    const { timeoutMs, ...fetchOptions } = options;
+    const isFormData = fetchOptions.body instanceof FormData;
     const headers = {
       ...(await this.getAuthHeaders(isFormData)),
-      ...(options.headers || {}),
+      ...(fetchOptions.headers || {}),
     };
-    const response = await fetch(`${this.baseUrl}${endpoint}`, {
-      ...options,
-      headers,
-    });
+    const controller = timeoutMs ? new AbortController() : null;
+    const timeoutId = controller
+      ? setTimeout(() => controller.abort(), timeoutMs)
+      : null;
 
-    if (
-      response.status === 401
-      && canRefresh
-      && endpoint !== '/auth/google'
-      && endpoint !== '/auth/refresh'
-    ) {
-      const accessToken = await this.refreshSession();
-      return this.request(endpoint, {
-        ...options,
-        headers: { ...(options.headers || {}), Authorization: `Bearer ${accessToken}` },
-      }, false);
-    }
+    try {
+      const response = await fetch(`${this.baseUrl}${endpoint}`, {
+        ...fetchOptions,
+        headers,
+        ...(controller ? { signal: controller.signal } : {}),
+      });
 
-    const payload = await readResponse(response);
-    if (!response.ok || payload?.success === false) {
-      throw responseError(payload, response);
+      if (
+        response.status === 401
+        && canRefresh
+        && endpoint !== '/auth/google'
+        && endpoint !== '/auth/refresh'
+      ) {
+        const accessToken = await this.refreshSession();
+        return this.request(endpoint, {
+          ...options,
+          headers: { ...(fetchOptions.headers || {}), Authorization: `Bearer ${accessToken}` },
+        }, false);
+      }
+
+      const payload = await readResponse(response);
+      if (!response.ok || payload?.success === false) {
+        throw responseError(payload, response);
+      }
+      return payload;
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        const timeoutError = new Error('The request timed out. Your saved draft is still available to retry.');
+        timeoutError.code = 'REQUEST_TIMEOUT';
+        throw timeoutError;
+      }
+      throw error;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
-    return payload;
   }
 
-  async get(endpoint, params = null) {
+  async get(endpoint, params = null, requestOptions = {}) {
     let url = endpoint;
     if (params) {
       const query = Object.entries(params)
@@ -193,13 +211,17 @@ class ApiService {
         .join('&');
       if (query) url += `${url.includes('?') ? '&' : '?'}${query}`;
     }
-    return this.request(url, { method: 'GET' });
+    return this.request(url, {
+      method: 'GET',
+      ...requestOptions,
+    });
   }
 
-  async post(endpoint, body, isFormData = false) {
+  async post(endpoint, body, isFormData = false, requestOptions = {}) {
     return this.request(endpoint, {
       method: 'POST',
       body: isFormData ? body : JSON.stringify(body),
+      ...requestOptions,
     });
   }
 

@@ -17,9 +17,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors, Categories, LocationTypes, SeverityLevels } from '../theme/colors';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
+import { useOfflineDrafts } from '../context/OfflineDraftsContext';
+import { useConnectivity } from '../context/ConnectivityContext';
 import { isInsideCampus } from '../utils/campusGeofence';
+import { createDraftId } from '../services/offlineDraftService';
 
-export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdit }) {
+export default function AddComplaintScreen({
+  onSuccessNavigation,
+  complaintToEdit,
+  draftToEdit,
+}) {
   const showAlert = useFixbeeAlert();
   const {
     createComplaint,
@@ -28,6 +35,12 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
     getStudentDashboardData,
     refreshStudentDashboard,
   } = useComplaints();
+  const { saveDraft, deleteDraft } = useOfflineDrafts();
+  const {
+    isOnline,
+    isOffline,
+    checkInternetReachability,
+  } = useConnectivity();
   const isEditing = Boolean(complaintToEdit);
   const studentDashboard = getStudentDashboardData();
   const monthlyUsage = studentDashboard.monthlyUsage;
@@ -40,37 +53,153 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
     !Number.isNaN(blockedUntilDate.getTime()) &&
     blockedUntilDate.getTime() > Date.now();
 
-  const [imageUri, setImageUri] = useState(complaintToEdit?.imageUrl || null);
-  const [quickPrompt, setQuickPrompt] = useState('');
+  const [imageUri, setImageUri] = useState(
+    complaintToEdit?.imageUrl || draftToEdit?.imageUri || null
+  );
+  const [quickPrompt, setQuickPrompt] = useState(draftToEdit?.quickPrompt || '');
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
 
   // Form Fields matching backend schema
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [category, setCategory] = useState(complaintToEdit?.category || 'electrical');
-  const [locationType, setLocationType] = useState(complaintToEdit?.locationType || 'campus');
-  const [severity, setSeverity] = useState(complaintToEdit?.severity || 'medium');
+  const [title, setTitle] = useState(complaintToEdit?.title || draftToEdit?.title || '');
+  const [description, setDescription] = useState(
+    complaintToEdit?.description || draftToEdit?.description || ''
+  );
+  const [category, setCategory] = useState(
+    complaintToEdit?.category || draftToEdit?.category || 'electrical'
+  );
+  const [locationType, setLocationType] = useState(
+    complaintToEdit?.locationType || draftToEdit?.locationType || 'campus'
+  );
+  const [severity, setSeverity] = useState(
+    complaintToEdit?.severity || draftToEdit?.severity || 'medium'
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionNotice, setSubmissionNotice] = useState(null);
   const [imageValidationToken, setImageValidationToken] = useState(null);
+  const [imageValidationExpiresAt, setImageValidationExpiresAt] = useState(null);
+  const [draftId, setDraftId] = useState(draftToEdit?.id || null);
   const submissionInProgress = useRef(false);
   const imageUriRef = useRef(imageUri);
-  const complaintCoordinatesRef = useRef(null);
+  const draftIdRef = useRef(draftId);
+  const wasOfflineRef = useRef(Boolean(draftToEdit?.wasOffline));
+  const latestDraftRef = useRef(null);
+  const saveDraftRef = useRef(saveDraft);
+  const submittedDraftRef = useRef(false);
   const aiValidationRequired = !isEditing && !imageValidationToken;
-  const submissionUnavailable = reachedMonthlyLimit || isActiveStrikeBlock || aiValidationRequired;
+  const submissionUnavailable =
+    reachedMonthlyLimit ||
+    isActiveStrikeBlock ||
+    aiValidationRequired ||
+    (!isEditing && !isOnline);
 
   useEffect(() => {
-    setImageUri(complaintToEdit?.imageUrl || null);
-    complaintCoordinatesRef.current = null;
-    imageUriRef.current = complaintToEdit?.imageUrl || null;
-    setTitle(complaintToEdit?.title || '');
-    setDescription(complaintToEdit?.description || '');
-    setCategory(complaintToEdit?.category || 'electrical');
-    setLocationType(complaintToEdit?.locationType || 'campus');
-    setSeverity(complaintToEdit?.severity || 'medium');
-    setQuickPrompt('');
+    const nextImageUri = complaintToEdit?.imageUrl || draftToEdit?.imageUri || null;
+    setImageUri(nextImageUri);
+    imageUriRef.current = nextImageUri;
+    const nextDraftId = draftToEdit?.id || null;
+    draftIdRef.current = nextDraftId;
+    wasOfflineRef.current = Boolean(draftToEdit?.wasOffline);
+    setDraftId(nextDraftId);
+    setTitle(complaintToEdit?.title || draftToEdit?.title || '');
+    setDescription(complaintToEdit?.description || draftToEdit?.description || '');
+    setCategory(complaintToEdit?.category || draftToEdit?.category || 'electrical');
+    setLocationType(complaintToEdit?.locationType || draftToEdit?.locationType || 'campus');
+    setSeverity(complaintToEdit?.severity || draftToEdit?.severity || 'medium');
+    setQuickPrompt(draftToEdit?.quickPrompt || '');
     setImageValidationToken(null);
-  }, [complaintToEdit]);
+    setImageValidationExpiresAt(null);
+    submittedDraftRef.current = false;
+  }, [complaintToEdit, draftToEdit]);
+
+  useEffect(() => {
+    saveDraftRef.current = saveDraft;
+  }, [saveDraft]);
+
+  latestDraftRef.current = {
+    id: draftIdRef.current,
+    imageUri,
+    quickPrompt,
+    title,
+    description,
+    category,
+    locationType,
+    severity,
+    wasOffline: Boolean(wasOfflineRef.current || draftToEdit?.wasOffline || isOffline),
+  };
+  if (isOffline) wasOfflineRef.current = true;
+
+  useEffect(() => {
+    if (isEditing || submittedDraftRef.current) return undefined;
+    const snapshot = latestDraftRef.current;
+    const hasContent = Boolean(
+      snapshot.id ||
+      snapshot.imageUri ||
+      snapshot.title.trim() ||
+      snapshot.description.trim() ||
+      snapshot.quickPrompt.trim()
+    );
+    if (!hasContent) return undefined;
+
+    if (!draftIdRef.current) {
+      draftIdRef.current = createDraftId();
+      setDraftId(draftIdRef.current);
+    }
+
+    const timer = setTimeout(() => {
+      const current = latestDraftRef.current;
+      saveDraftRef.current({
+        ...current,
+        id: draftIdRef.current,
+        wasOffline: current.wasOffline || isOffline,
+      }).catch((error) => {
+        setSubmissionNotice({
+          title: 'Draft Save Failed',
+          message: error.message || 'Could not save your complaint draft.',
+        });
+      });
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [
+    isEditing,
+    isOffline,
+    draftToEdit?.wasOffline,
+    imageUri,
+    quickPrompt,
+    title,
+    description,
+    category,
+    locationType,
+    severity,
+    draftId,
+    saveDraft,
+  ]);
+
+  useEffect(() => () => {
+    const snapshot = latestDraftRef.current;
+    if (
+      !isEditing &&
+      !submittedDraftRef.current &&
+      snapshot &&
+      (snapshot.id || snapshot.imageUri || snapshot.title || snapshot.description || snapshot.quickPrompt)
+    ) {
+      saveDraftRef.current({
+        ...snapshot,
+        id: draftIdRef.current || createDraftId(),
+      }).catch((error) => {
+        console.error('Could not flush the complaint draft when leaving the form.', error);
+      });
+    }
+  }, [isEditing]);
+
+  useEffect(() => {
+    if (!imageValidationToken || !imageValidationExpiresAt) return undefined;
+    const timeout = setTimeout(() => {
+      setImageValidationToken(null);
+      setImageValidationExpiresAt(null);
+    }, Math.max(0, imageValidationExpiresAt - Date.now()));
+    return () => clearTimeout(timeout);
+  }, [imageValidationToken, imageValidationExpiresAt]);
 
   const refreshDashboardAfterRejection = (err) => {
     if (isEditing) return;
@@ -79,6 +208,63 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
     void refreshStudentDashboard().catch((refreshError) => {
       console.error('Failed to refresh student dashboard after complaint rejection.', refreshError);
     });
+  };
+
+  const ensureDraftId = () => {
+    if (!draftIdRef.current) {
+      draftIdRef.current = createDraftId();
+      setDraftId(draftIdRef.current);
+    }
+    return draftIdRef.current;
+  };
+
+  const getFreshCampusLocation = async () => {
+    if (!await checkInternetReachability()) {
+      wasOfflineRef.current = true;
+      const current = latestDraftRef.current;
+      await saveDraft({
+        ...current,
+        id: ensureDraftId(),
+        wasOffline: true,
+      });
+      throw new Error('Internet is unavailable. Your draft is saved; connect before validation or submission.');
+    }
+
+    const servicesEnabled = await Location.hasServicesEnabledAsync();
+    if (!servicesEnabled) {
+      throw new Error('Please enable your phone GPS/location and try again.');
+    }
+
+    const permission = await Location.requestForegroundPermissionsAsync();
+    if (permission.status !== 'granted') {
+      throw new Error(
+        'Location permission is required to verify that you are inside the college campus.'
+      );
+    }
+
+    const currentLocation = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.High,
+    });
+    const { latitude, longitude, accuracy } = currentLocation.coords;
+
+    if (accuracy === null || accuracy === undefined || accuracy > 50) {
+      throw new Error(
+        'GPS accuracy is too low. Please move to an open area and try again.'
+      );
+    }
+
+    if (!isInsideCampus(latitude, longitude)) {
+      throw new Error(
+        'You are outside the college campus. Please enter the campus to validate and submit your complaint.'
+      );
+    }
+
+    return {
+      latitude,
+      longitude,
+      accuracy,
+      locationCapturedAt: currentLocation.timestamp || Date.now(),
+    };
   };
 
   // Capture Image with Camera
@@ -101,22 +287,30 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const nextImageUri = result.assets[0].uri;
+        const asset = result.assets[0];
+        const nextImage = await saveDraft({
+          id: ensureDraftId(),
+          imageSourceUri: asset.uri,
+          imageMimeType: asset.mimeType,
+          title,
+          description,
+          quickPrompt,
+          category,
+          locationType,
+          severity,
+          wasOffline: Boolean(draftToEdit?.wasOffline || isOffline),
+        });
 
-        imageUriRef.current = nextImageUri;
-        setImageUri(nextImageUri);
-
-        // Invalidate previous AI and GPS verification
-        complaintCoordinatesRef.current = null;
+        imageUriRef.current = nextImage.imageUri;
+        setImageUri(nextImage.imageUri);
         setImageValidationToken(null);
+        setImageValidationExpiresAt(null);
 
         setSubmissionNotice(null);
-        setTitle('');
-        setDescription('');
       }
     } catch (error) {
       console.error('Photo capture error:', error);
-      showAlert('Error', 'Failed to capture photo.');
+      showAlert('Unable to Save Photo', error.message || 'Failed to capture or save the photo.');
     }
   };
 
@@ -144,74 +338,25 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
     try {
       const imageToValidate = imageUri;
 
-      // Clear previous verification before starting a new attempt
-      complaintCoordinatesRef.current = null;
       setImageValidationToken(null);
+      setImageValidationExpiresAt(null);
 
+      let location;
       if (!isEditing) {
-        // 1. Check GPS services
-        const servicesEnabled = await Location.hasServicesEnabledAsync();
-
-        if (!servicesEnabled) {
-          throw new Error(
-            'Please enable your phone GPS/location and try again.'
-          );
-        }
-
-        // 2. Request location permission
-        const permission =
-          await Location.requestForegroundPermissionsAsync();
-
-        if (permission.status !== 'granted') {
-          throw new Error(
-            'Location permission is required to verify that you are inside the college campus.'
-          );
-        }
-
-        // 3. Retrieve current GPS location
-        const currentLocation = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
-        });
-
-        const { latitude, longitude, accuracy } = currentLocation.coords;
-
-        // 4. Check GPS accuracy
-        if (
-          accuracy === null ||
-          accuracy === undefined ||
-          accuracy > 50
-        ) {
-          throw new Error(
-            'GPS accuracy is too low. Please move to an open area and try again.'
-          );
-        }
-
-        // 5. Verify campus boundary
-        if (!isInsideCampus(latitude, longitude)) {
-          throw new Error(
-            'You are outside the college campus. Please enter the campus to validate and submit your complaint.'
-          );
-        }
-
-        // 6. Store verified coordinates
-        complaintCoordinatesRef.current = {
-          latitude,
-          longitude,
-          accuracy,
-        };
+        location = await getFreshCampusLocation();
       }
 
-      // 7. Check whether photo changed
+      // Check whether photo changed before sending it for AI validation.
       if (imageUriRef.current !== imageToValidate) {
         throw new Error(
           'The photo changed. Please generate the report again.'
         );
       }
 
-      // 8. GPS passed. Now call Gemini.
       const result = await generateAIDetails(
         imageToValidate,
-        quickPrompt
+        quickPrompt,
+        location
       );
 
       if (!result.success || !result.data) {
@@ -220,7 +365,6 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
         );
       }
 
-      // 9. Verify photo has not changed during AI processing
       if (imageUriRef.current !== imageToValidate) {
         throw new Error(
           'The photo changed during validation. Generate the report again for the new photo.'
@@ -236,7 +380,6 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
         );
       }
 
-      // 10. Populate AI-generated details
       setTitle(result.data.title || '');
       setDescription(result.data.description || '');
 
@@ -253,6 +396,7 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
       }
 
       setImageValidationToken(result.data.validationToken);
+      setImageValidationExpiresAt(Date.now() + 14 * 60 * 1000);
 
       showAlert(
         'AI Generated',
@@ -261,7 +405,18 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
 
     } catch (err) {
       setImageValidationToken(null);
-      complaintCoordinatesRef.current = null;
+      setImageValidationExpiresAt(null);
+
+      if (!err.status && (err.name === 'TypeError' || err.code === 'REQUEST_TIMEOUT')) {
+        wasOfflineRef.current = true;
+        saveDraft({
+          ...latestDraftRef.current,
+          id: ensureDraftId(),
+          wasOffline: true,
+        }).catch((saveError) => {
+          console.error('Could not preserve the complaint after AI validation failed.', saveError);
+        });
+      }
 
       refreshDashboardAfterRejection(err);
 
@@ -358,16 +513,27 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
           }
         );
       } else {
-        // 1. Retrieve previously verified GPS coordinates
-        const coordinates = complaintCoordinatesRef.current;
+        const activeDraftId = ensureDraftId();
+        const offlineDraft = Boolean(
+          wasOfflineRef.current || draftToEdit?.wasOffline || isOffline
+        );
+        await saveDraft({
+          id: activeDraftId,
+          imageUri,
+          title: title.trim(),
+          description: description.trim(),
+          quickPrompt,
+          category,
+          locationType,
+          severity,
+          wasOffline: offlineDraft,
+        });
 
-        if (!coordinates) {
-          throw new Error(
-            'Campus location verification is missing. Please run FixBee AI validation again.'
-          );
+        const location = await getFreshCampusLocation();
+        if (imageUriRef.current !== imageUri) {
+          throw new Error('The photo changed. Generate the report again before submitting.');
         }
 
-        // 2. Submit complaint with verified GPS coordinates
         await createComplaint({
           title: title.trim(),
           description: description.trim(),
@@ -376,19 +542,33 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
           severity,
           imageUrl: imageUri,
           imageValidationToken,
-
-          latitude: coordinates.latitude,
-          longitude: coordinates.longitude,
-          accuracy: coordinates.accuracy,
+          latitude: location.latitude,
+          longitude: location.longitude,
+          accuracy: location.accuracy,
+          locationCapturedAt: location.locationCapturedAt,
+          clientDraftId: activeDraftId,
+          ...(offlineDraft ? { source: 'offline_draft' } : {}),
         });
+
+        submittedDraftRef.current = true;
+        try {
+          await deleteDraft(activeDraftId);
+          draftIdRef.current = null;
+          setDraftId(null);
+        } catch (cleanupError) {
+          console.error('Complaint submitted, but its local draft could not be removed.', cleanupError);
+          setSubmissionNotice({
+            title: 'Complaint Submitted',
+            message: 'Your complaint was submitted, but its saved draft remains on this device. You can safely delete it from Saved Drafts.',
+          });
+        }
       }
 
-      // 3. Show success message
       showAlert(
         isEditing ? 'Complaint Updated' : 'Complaint Submitted',
         isEditing
           ? 'Your complaint details have been updated.'
-          : 'Your complaint has been submitted successfully.',
+          : 'Your complaint has been submitted successfully. The saved draft is removed only after server confirmation.',
         [
           {
             text: 'View Feed',
@@ -404,6 +584,23 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
     } catch (err) {
       if (!isEditing && err.status === 422) {
         setImageValidationToken(null);
+        setImageValidationExpiresAt(null);
+      }
+
+      if (
+        !isEditing &&
+        !err.status &&
+        (err.name === 'TypeError' || err.code === 'REQUEST_TIMEOUT')
+      ) {
+        wasOfflineRef.current = true;
+        const current = latestDraftRef.current;
+        saveDraft({
+          ...current,
+          id: ensureDraftId(),
+          wasOffline: true,
+        }).catch((saveError) => {
+          console.error('Could not preserve the complaint after a submission failure.', saveError);
+        });
       }
 
       refreshDashboardAfterRejection(err);
@@ -486,6 +683,11 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
           <Text style={styles.sectionHelper}>
             Take a clear photo of the issue. Gallery uploads are not available.
           </Text>
+          {draftToEdit?.imageRef && !draftToEdit.imageAvailable && (
+            <Text style={styles.missingPhotoNotice}>
+              The saved photo is unavailable on this device. Retake it to continue.
+            </Text>
+          )}
 
           {imageUri ? (
             <View style={styles.imagePreviewContainer}>
@@ -534,10 +736,10 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
           <TouchableOpacity
             style={[
               styles.aiGenerateButton,
-              (!imageUri || !quickPrompt.trim() || isGeneratingAI) && styles.aiButtonDisabled,
+              (!imageUri || !quickPrompt.trim() || isGeneratingAI || !isOnline) && styles.aiButtonDisabled,
             ]}
             onPress={handleAIGenerate}
-            disabled={!imageUri || !quickPrompt.trim() || isGeneratingAI}
+            disabled={!imageUri || !quickPrompt.trim() || isGeneratingAI || !isOnline}
             activeOpacity={0.85}
           >
             {isGeneratingAI ? (
@@ -548,7 +750,9 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
             ) : (
               <>
                 <Ionicons name="flash" size={15} color="#0A0A0C" />
-                <Text style={styles.aiButtonText}>Generate Report with AI</Text>
+                <Text style={styles.aiButtonText}>
+                  {isOnline ? 'Generate Report with AI' : 'Connect to validate with AI'}
+                </Text>
               </>
             )}
           </TouchableOpacity>
@@ -741,6 +945,8 @@ export default function AddComplaintScreen({ onSuccessNavigation, complaintToEdi
                   ? 'Active Strike — Submissions Blocked'
                   : reachedMonthlyLimit
                     ? 'Monthly Report Limit Reached'
+                    : !isEditing && !isOnline
+                      ? 'Connect to Internet to Submit'
                     : aiValidationRequired
                       ? 'AI Validation Required'
                       : isEditing
@@ -822,6 +1028,11 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     fontSize: 12,
     lineHeight: 18,
+  },
+  missingPhotoNotice: {
+    color: Colors.accentDanger,
+    fontSize: 11,
+    marginTop: 8,
   },
   noticeClose: {
     padding: 2,

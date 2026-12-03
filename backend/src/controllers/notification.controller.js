@@ -1,4 +1,5 @@
 import asyncHandler from "../utils/asyncHandler.js";
+import ApiError from "../utils/ApiError.js";
 
 import {
     getMyNotifications,
@@ -6,6 +7,7 @@ import {
     markAllNotificationsAsRead,
     registerPushToken,
     unregisterPushToken,
+    createConnectivityRestoredNotification,
 } from "../services/notification.service.js";
 
 // Get logged-in user's notifications
@@ -84,6 +86,39 @@ export const unregisterPushTokenController = asyncHandler(
         return res.status(200).json({
             success: true,
             message: "Push token removed successfully",
+        });
+    }
+);
+
+export const connectivityRestoredController = asyncHandler(
+    async (req, res) => {
+        const { eventId, pendingDraftCount } = req.body;
+
+        if (
+            typeof eventId !== "string" ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)
+        ) {
+            throw new ApiError(400, "A valid connectivity event ID is required");
+        }
+
+        if (!Number.isInteger(pendingDraftCount) || pendingDraftCount < 1) {
+            throw new ApiError(400, "Pending draft count must be a positive integer");
+        }
+
+        if (req.user.role !== "student") {
+            throw new ApiError(403, "Only students can report saved complaint drafts");
+        }
+
+        const notification = await createConnectivityRestoredNotification(
+            req.user.id,
+            eventId,
+            pendingDraftCount
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Connectivity recovery notification saved",
+            data: notification,
         });
     }
 );

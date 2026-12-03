@@ -21,6 +21,74 @@ const BLOCK_DURATION_DAYS = 7;
 
 const MAX_MONTHLY_COMPLAINTS = 10;
 
+export const validateComplaintCoordinates = (data, { requireFresh = false } = {}) => {
+    if (
+        data.latitude === undefined ||
+        data.longitude === undefined ||
+        data.accuracy === undefined ||
+        String(data.latitude).trim() === "" ||
+        String(data.longitude).trim() === "" ||
+        String(data.accuracy).trim() === ""
+    ) {
+        throw new ApiError(400, "GPS coordinates and accuracy are required");
+    }
+
+    const latitude = Number(data.latitude);
+    const longitude = Number(data.longitude);
+    const accuracy = Number(data.accuracy);
+
+    if (
+        !Number.isFinite(latitude) ||
+        !Number.isFinite(longitude) ||
+        !Number.isFinite(accuracy) ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180 ||
+        accuracy < 0
+    ) {
+        throw new ApiError(400, "Invalid GPS coordinates or accuracy");
+    }
+
+    if (accuracy > 50) {
+        throw new ApiError(
+            422,
+            "GPS accuracy is too low. Please try again in an open area."
+        );
+    }
+
+    if (!isInsideCampus(latitude, longitude)) {
+        throw new ApiError(
+            403,
+            "You must be inside the college campus to submit a complaint."
+        );
+    }
+
+    const hasCaptureTime =
+        data.locationCapturedAt !== undefined &&
+        String(data.locationCapturedAt).trim() !== "";
+    if (requireFresh && !hasCaptureTime) {
+        throw new ApiError(400, "Fresh GPS capture time is required");
+    }
+
+    if (hasCaptureTime) {
+        const capturedAt = Number(data.locationCapturedAt);
+        const age = Date.now() - capturedAt;
+        if (
+            !Number.isFinite(capturedAt) ||
+            age < -30_000 ||
+            age > 120_000
+        ) {
+            throw new ApiError(
+                422,
+                "GPS location is stale. Please verify your location again."
+            );
+        }
+    }
+
+    return { latitude, longitude, accuracy };
+};
+
 const sendUserEmailInBackground = (userId, createEmail, action) => {
     void User.findById(userId)
         .then((recipient) => recipient ? sendEmailSafely(createEmail(recipient)) : null)
@@ -269,11 +337,41 @@ const createComplaint = async (data, file, user) => {
         throw new ApiError(403, "Only students can create complaints");
     }
 
-    if (!file) {
-        throw new ApiError(400, "Complaint image is required");
+    if (data.source && data.source !== "offline_draft") {
+        throw new ApiError(400, "Invalid complaint submission source");
+    }
+
+    if (
+        data.clientDraftId !== undefined &&
+        typeof data.clientDraftId !== "string"
+    ) {
+        throw new ApiError(400, "Invalid complaint draft ID");
+    }
+
+    const clientDraftId = data.clientDraftId?.trim();
+    if (
+        clientDraftId &&
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientDraftId)
+    ) {
+        throw new ApiError(400, "Invalid complaint draft ID");
+    }
+    if (data.source === "offline_draft" && !clientDraftId) {
+        throw new ApiError(400, "An offline draft ID is required");
     }
 
     try {
+        if (clientDraftId) {
+            const existing = await Complaint.findOne({
+                student: user.id,
+                clientDraftId,
+            });
+            if (existing) return existing;
+        }
+
+        if (!file) {
+            throw new ApiError(400, "Complaint image is required");
+        }
+
         await ensureStudentCanSubmitComplaint(user.id, user);
         await ensureMonthlyComplaintLimit(user.id);
 
@@ -289,51 +387,11 @@ const createComplaint = async (data, file, user) => {
             throw new ApiError(400, "Invalid complaint location");
         }
 
-        // 2. Validate GPS coordinates
-        if (
-            data.latitude === undefined ||
-            data.longitude === undefined ||
-            data.accuracy === undefined ||
-            String(data.latitude).trim() === "" ||
-            String(data.longitude).trim() === "" ||
-            String(data.accuracy).trim() === ""
-        ) {
-            throw new ApiError(400, "GPS coordinates and accuracy are required");
-        }
-
-        const latitude = Number(data.latitude);
-        const longitude = Number(data.longitude);
-        const accuracy = Number(data.accuracy);
-
-        if (
-            !Number.isFinite(latitude) ||
-            !Number.isFinite(longitude) ||
-            !Number.isFinite(accuracy) ||
-            latitude < -90 ||
-            latitude > 90 ||
-            longitude < -180 ||
-            longitude > 180 ||
-            accuracy < 0
-        ) {
-            throw new ApiError(400, "Invalid GPS coordinates or accuracy");
-        }
-
-        // 3. Check GPS accuracy
-        if (accuracy > 50) {
-            throw new ApiError(
-                422,
-                "GPS accuracy is too low. Please try again in an open area."
-            );
-        }
-
-        // 4. Verify student is inside the college campus
-        // Applies to campus, boys_hostel and girls_hostel complaints.
-        if (!isInsideCampus(latitude, longitude)) {
-            throw new ApiError(
-                403,
-                "You must be inside the college campus to submit a complaint."
-            );
-        }
+        // Revalidate the fresh GPS capture at submission for every complaint.
+        const { latitude, longitude, accuracy } = validateComplaintCoordinates(
+            data,
+            { requireFresh: true }
+        );
 
         // 5. Find the management member responsible for this location
         const assignedManagementQuery = locationType === "boys_hostel"
@@ -384,35 +442,48 @@ const createComplaint = async (data, file, user) => {
         );
 
         // 8. Create complaint in MongoDB
-        const complaint = await Complaint.create({
-            title,
-            description,
-            category,
-            locationType,
+        let complaint;
+        try {
+            complaint = await Complaint.create({
+                title,
+                description,
+                category,
+                locationType,
 
-            // GPS location
-            coordinates: {
-                latitude,
-                longitude,
-                accuracy,
-            },
-
-            imageUrl: uploadedImage.url,
-            severity: data.severity || "medium",
-            student: user.id,
-            assignedManagement: assignedManagement._id,
-
-            // Initial status history
-            statusHistory: [
-                {
-                    fromStatus: null,
-                    toStatus: "submitted",
-                    changedBy: user.id,
-                    remarks: "Complaint submitted",
-                    changedAt: new Date(),
+                // GPS location
+                coordinates: {
+                    latitude,
+                    longitude,
+                    accuracy,
                 },
-            ],
-        });
+
+                imageUrl: uploadedImage.url,
+                severity: data.severity || "medium",
+                student: user.id,
+                assignedManagement: assignedManagement._id,
+                ...(clientDraftId ? { clientDraftId } : {}),
+
+                // Initial status history
+                statusHistory: [
+                    {
+                        fromStatus: null,
+                        toStatus: "submitted",
+                        changedBy: user.id,
+                        remarks: "Complaint submitted",
+                        changedAt: new Date(),
+                    },
+                ],
+            });
+        } catch (error) {
+            if (!clientDraftId || error?.code !== 11000) throw error;
+
+            const existing = await Complaint.findOne({
+                student: user.id,
+                clientDraftId,
+            });
+            if (!existing) throw error;
+            return existing;
+        }
 
         // 9. Save in-app notifications
         await Promise.all([
@@ -432,11 +503,12 @@ const createComplaint = async (data, file, user) => {
             }),
         ]);
 
-        // 10. Send student email (non-blocking)
-        void sendEmailSafely({
-            to: user.email,
-            subject: "Fixbee - Complaint Submitted Successfully",
-            html: `
+        if (data.source !== "offline_draft") {
+            // Preserve email notifications for the existing online submission flow.
+            void sendEmailSafely({
+                to: user.email,
+                subject: "Fixbee - Complaint Submitted Successfully",
+                html: `
                 <h2>Complaint Submitted Successfully!</h2>
                 <p>Hello ${user.name},</p>
                 <p>Your complaint has been successfully submitted on Fixbee.</p>
@@ -451,13 +523,13 @@ const createComplaint = async (data, file, user) => {
                 <br/>
                 <p>Regards,<br/>Fixbee Team</p>
             `,
-        });
+            });
 
-        // 11. Send management email (non-blocking)
-        void sendEmailSafely({
-            to: assignedManagement.email,
-            subject: "Fixbee - New Complaint Assigned",
-            html: `
+            // Send management email for the existing online submission flow.
+            void sendEmailSafely({
+                to: assignedManagement.email,
+                subject: "Fixbee - New Complaint Assigned",
+                html: `
                 <h2>New Complaint Assigned</h2>
                 <p>Hello ${assignedManagement.name},</p>
                 <p>A new campus maintenance or cleanliness complaint has been assigned to you.</p>
@@ -473,13 +545,16 @@ const createComplaint = async (data, file, user) => {
                 <br/>
                 <p>Regards,<br/>Fixbee Team</p>
             `,
-        });
+            });
+        }
 
         return complaint;
 
     } finally {
         // 12. Always remove temporary image
-        await fs.unlink(file.path).catch(() => { });
+        if (file?.path) {
+            await fs.unlink(file.path).catch(() => { });
+        }
     }
 };
 
@@ -732,6 +807,26 @@ const getComplaintById = async (complaintId, user) => {
     return complaint;
 };
 
+const getComplaintByDraftId = async (draftId, user) => {
+    if (user.role !== "student") {
+        throw new ApiError(403, "Only students can check draft submissions");
+    }
+
+    if (
+        typeof draftId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(draftId)
+    ) {
+        throw new ApiError(400, "Invalid complaint draft ID");
+    }
+
+    const complaint = await Complaint.findOne({
+        student: user.id,
+        clientDraftId: draftId,
+    });
+    if (!complaint) throw new ApiError(404, "No submitted complaint for this draft");
+    return complaint;
+};
+
 // Get complaints visible to management
 const getManagementComplaints = async (
     user,
@@ -892,6 +987,7 @@ export {
     createComplaint,
     getMyComplaints,
     getComplaintById,
+    getComplaintByDraftId,
     getManagementComplaints,
     addAdditionalInfo,
 };

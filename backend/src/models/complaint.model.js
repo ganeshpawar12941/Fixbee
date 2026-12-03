@@ -148,6 +148,11 @@ const complaintSchema = new mongoose.Schema(
             index: true,
         },
 
+        clientDraftId: {
+            type: String,
+            trim: true,
+        },
+
         // Warden, infrastructure dean, or other assigned management
         assignedManagement: {
             type: mongoose.Schema.Types.ObjectId,
@@ -265,6 +270,16 @@ complaintSchema.index({ status: 1, category: 1, createdAt: -1 });
 complaintSchema.index({ assignedManagement: 1, status: 1 });
 
 // Create and export the Complaint model
+complaintSchema.index(
+    { student: 1, clientDraftId: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            clientDraftId: { $type: "string" },
+        },
+    }
+);
+
 const Complaint = mongoose.model("Complaint", complaintSchema);
 
 export default Complaint;

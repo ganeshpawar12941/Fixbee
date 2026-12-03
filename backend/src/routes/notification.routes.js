@@ -6,6 +6,7 @@ import {
     markAllNotificationsAsReadController,
     registerPushTokenController,
     unregisterPushTokenController,
+    connectivityRestoredController,
 } from "../controllers/notification.controller.js";
 
 import protect from "../middlewares/auth.middleware.js";
@@ -18,6 +19,7 @@ router.use(protect);
 // Register and unregister mobile device
 router.post("/push-token", registerPushTokenController);
 router.delete("/push-token", unregisterPushTokenController);
+router.post("/connectivity-restored", connectivityRestoredController);
 
 
 // Get logged-in user's notifications

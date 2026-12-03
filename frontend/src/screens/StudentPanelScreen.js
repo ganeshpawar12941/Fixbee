@@ -13,11 +13,14 @@ import { Colors, StatusPills } from '../theme/colors';
 import { useAuth } from '../context/AuthContext';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
+import { useOfflineDrafts } from '../context/OfflineDraftsContext';
+import { useConnectivity } from '../context/ConnectivityContext';
 
 export default function StudentPanelScreen({
   onSelectComplaint,
   onNavigateAdd,
   onEditComplaint,
+  onContinueDraft,
 }) {
   const showAlert = useFixbeeAlert();
   const { user } = useAuth();
@@ -27,6 +30,14 @@ export default function StudentPanelScreen({
     deleteComplaint,
     refreshLocalData,
   } = useComplaints();
+  const {
+    drafts,
+    isLoading: draftsLoading,
+    error: draftsError,
+    clearDraftError,
+    deleteDraft,
+  } = useOfflineDrafts();
+  const { isOnline } = useConnectivity();
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -64,6 +75,27 @@ export default function StudentPanelScreen({
               await deleteComplaint(cmpId);
             } catch (error) {
               showAlert('Unable to withdraw complaint', error.message || 'Please try again.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleDeleteDraft = (draft) => {
+    showAlert(
+      'Delete Saved Draft',
+      'Delete this saved complaint draft and its local photo?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteDraft(draft.id);
+            } catch (error) {
+              showAlert('Unable to delete draft', error.message || 'Please try again.');
             }
           },
         },
@@ -144,6 +176,73 @@ export default function StudentPanelScreen({
           <Text style={styles.statLabel}>Resolved</Text>
         </View>
       </View>
+
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionTitle}>Saved Drafts ({drafts.length})</Text>
+      </View>
+
+      {draftsError ? (
+        <TouchableOpacity
+          style={styles.draftError}
+          onPress={clearDraftError}
+          accessibilityRole="alert"
+        >
+          <Text style={styles.draftErrorText}>{draftsError}</Text>
+        </TouchableOpacity>
+      ) : null}
+
+      {draftsLoading ? (
+        <Text style={styles.draftEmptyText}>Loading saved drafts…</Text>
+      ) : drafts.length > 0 ? (
+        drafts.map((draft) => {
+          const draftStatus = !isOnline
+            ? 'Waiting for Internet'
+            : draft.imageAvailable
+              ? 'Validation Required'
+              : 'Photo Missing';
+          return (
+            <View key={draft.id} style={styles.draftCard}>
+              {draft.imageUri ? (
+                <Image source={{ uri: draft.imageUri }} style={styles.draftImage} resizeMode="cover" />
+              ) : (
+                <View style={[styles.draftImage, styles.draftImageEmpty]}>
+                  <Ionicons name="image-outline" size={22} color={Colors.textMuted} />
+                </View>
+              )}
+              <View style={styles.draftDetails}>
+                <Text style={styles.draftTitle} numberOfLines={1}>
+                  {draft.title.trim() || 'Untitled complaint draft'}
+                </Text>
+                <Text style={styles.draftDate}>
+                  Created {new Date(draft.createdAt).toLocaleDateString()}
+                </Text>
+                <Text style={styles.draftStatus}>{draftStatus}</Text>
+                {!draft.imageAvailable && (
+                  <Text style={styles.draftMissingPhoto}>Retake the photo to continue.</Text>
+                )}
+                <View style={styles.draftActions}>
+                  <TouchableOpacity
+                    style={styles.draftContinueButton}
+                    onPress={() => onContinueDraft?.(draft)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.draftContinueText}>Continue Editing</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.draftDeleteButton}
+                    onPress={() => handleDeleteDraft(draft)}
+                    accessibilityLabel="Delete saved draft"
+                  >
+                    <Ionicons name="trash-outline" size={17} color={Colors.accentDanger} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          );
+        })
+      ) : (
+        <Text style={styles.draftEmptyText}>Complaint drafts you save will appear here.</Text>
+      )}
 
       {/* My Complaints Header */}
       <View style={styles.sectionHeaderRow}>
@@ -389,6 +488,92 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: Colors.textPrimary,
+  },
+  draftCard: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 10,
+    marginBottom: 10,
+    borderRadius: 12,
+    backgroundColor: Colors.bgCard,
+    borderWidth: 1,
+    borderColor: Colors.borderSubtle,
+  },
+  draftImage: {
+    width: 76,
+    height: 76,
+    borderRadius: 8,
+    backgroundColor: Colors.bgCardElevated,
+  },
+  draftImageEmpty: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  draftDetails: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  draftTitle: {
+    color: Colors.textPrimary,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  draftDate: {
+    color: Colors.textMuted,
+    fontSize: 10,
+    marginTop: 3,
+  },
+  draftStatus: {
+    color: Colors.primary,
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  draftMissingPhoto: {
+    color: Colors.accentDanger,
+    fontSize: 10,
+    marginTop: 2,
+  },
+  draftActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+  },
+  draftContinueButton: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 7,
+    borderRadius: 7,
+    backgroundColor: Colors.primary,
+  },
+  draftContinueText: {
+    color: '#0A0A0C',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  draftDeleteButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 34,
+    height: 30,
+    borderRadius: 7,
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+  },
+  draftEmptyText: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    marginBottom: 14,
+  },
+  draftError: {
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 10,
+  },
+  draftErrorText: {
+    color: Colors.accentDanger,
+    fontSize: 11,
   },
   addBtn: {
     flexDirection: 'row',

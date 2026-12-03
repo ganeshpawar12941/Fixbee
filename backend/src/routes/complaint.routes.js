@@ -17,6 +17,7 @@ import {
   toggleComplaintLikeController,
   updateComplaintController,
   deleteComplaintController,
+  getComplaintByDraftIdController,
 
 } from "../controllers/complaint.controller.js";
 
@@ -47,6 +48,8 @@ router.post(
   verifyUploadedImage,
   createComplaintController
 );
+
+router.get("/draft-submissions/:draftId", getComplaintByDraftIdController);
 
 // Update own complaint
 router.patch("/:id", updateComplaintController);

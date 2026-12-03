@@ -17,8 +17,11 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { Ionicons } from '@expo/vector-icons';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ComplaintsProvider, useComplaints } from './src/context/ComplaintsContext';
+import { OfflineDraftsProvider } from './src/context/OfflineDraftsContext';
+import { ConnectivityProvider } from './src/context/ConnectivityContext';
 import { FixbeeAlertProvider } from './src/context/FixbeeAlertContext';
 import { Colors } from './src/theme/colors';
+import ConnectivityBanner from './src/components/ConnectivityBanner';
 import IntroScreen from './src/screens/IntroScreen';
 import GoogleAuthScreen from './src/screens/GoogleAuthScreen';
 import HomeScreen from './src/screens/HomeScreen';
@@ -42,17 +45,31 @@ function MainApp() {
   const [showMyComplaintsModal, setShowMyComplaintsModal] = useState(false);
   const [activeComplaintDetail, setActiveComplaintDetail] = useState(null);
   const [complaintToEdit, setComplaintToEdit] = useState(null);
+  const [draftToEdit, setDraftToEdit] = useState(null);
   const [navigationHistory, setNavigationHistory] = useState([]);
   const [returnToMyComplaints, setReturnToMyComplaints] = useState(false);
-  const handleNotificationResponse = useCallback(async () => {
+  const isStudent = user?.role === 'student';
+  const isDean = user?.role === 'infrastructure_dean';
+  const isWarden = user?.role === 'warden';
+  const isAdmin = user?.role === 'admin';
+  const handleNotificationResponse = useCallback(async (data) => {
     try {
       await refreshLocalData();
     } catch (error) {
       console.error('Could not refresh Fixbee data after opening a push notification.', error);
     }
     setCurrentTab('home');
+    if (
+      data?.navigationTarget === 'saved-drafts'
+      || data?.type === 'connectivity_restored'
+    ) {
+      setShowNotificationsModal(false);
+      if (isStudent) setShowMyComplaintsModal(true);
+      else setShowNotificationsModal(true);
+      return;
+    }
     setShowNotificationsModal(true);
-  }, [refreshLocalData]);
+  }, [isStudent, refreshLocalData]);
 
   const handleNotificationReceived = useCallback(() => {
     void refreshLocalData().catch((error) => {
@@ -60,20 +77,21 @@ function MainApp() {
     });
   }, [refreshLocalData]);
 
-  const isStudent = user?.role === 'student';
-  const isDean = user?.role === 'infrastructure_dean';
-  const isWarden = user?.role === 'warden';
-  const isAdmin = user?.role === 'admin';
-
   const navigateToTab = (nextTab) => {
     if (currentTab === nextTab) return;
     setNavigationHistory((history) => [...history, currentTab].slice(-20));
+    if (currentTab === 'center') {
+      setComplaintToEdit(null);
+      setDraftToEdit(null);
+    }
     setCurrentTab(nextTab);
   };
 
   const resetNavigationToHome = () => {
     setNavigationHistory([]);
     setReturnToMyComplaints(false);
+    setComplaintToEdit(null);
+    setDraftToEdit(null);
     setCurrentTab('home');
   };
 
@@ -110,12 +128,15 @@ function MainApp() {
       setNavigationHistory((history) => history.slice(0, -1));
       setCurrentTab(previousTab);
       if (complaintToEdit) setComplaintToEdit(null);
+      if (draftToEdit) setDraftToEdit(null);
       if (returnToMyComplaints) {
         setShowMyComplaintsModal(true);
         setReturnToMyComplaints(false);
       }
       return true;
     }
+    setComplaintToEdit(null);
+    setDraftToEdit(null);
     setCurrentTab('home');
     return true;
   };
@@ -142,7 +163,10 @@ function MainApp() {
     if (!isStudent && complaintToEdit) {
       setComplaintToEdit(null);
     }
-  }, [isStudent, showMyComplaintsModal, complaintToEdit]);
+    if (!isStudent && draftToEdit) {
+      setDraftToEdit(null);
+    }
+  }, [isStudent, showMyComplaintsModal, complaintToEdit, draftToEdit]);
 
   // 1. Initial Loading Splash
   if (isLoading) {
@@ -208,6 +232,7 @@ function MainApp() {
         onNotificationResponse={handleNotificationResponse}
       />
       <View style={styles.phoneContainer}>
+        <ConnectivityBanner />
         {/* Screen Content */}
         <View style={styles.screenContainer}>
           {/* Tab 1: Feed */}
@@ -216,6 +241,7 @@ function MainApp() {
               onNavigateAdd={() => {
                 if (isStudent) {
                   setComplaintToEdit(null);
+                  setDraftToEdit(null);
                   navigateToTab('center');
                 }
               }}
@@ -230,8 +256,10 @@ function MainApp() {
               {isStudent ? (
                 <AddComplaintScreen
                   complaintToEdit={complaintToEdit}
+                  draftToEdit={draftToEdit}
                   onSuccessNavigation={() => {
                     setComplaintToEdit(null);
+                    setDraftToEdit(null);
                     resetNavigationToHome();
                   }}
                 />
@@ -288,12 +316,20 @@ function MainApp() {
                   onNavigateAdd={() => {
                     setShowMyComplaintsModal(false);
                     setComplaintToEdit(null);
+                    setDraftToEdit(null);
                     setReturnToMyComplaints(true);
                     navigateToTab('center');
                   }}
                   onEditComplaint={(complaint) => {
                     setShowMyComplaintsModal(false);
                     setComplaintToEdit(complaint);
+                    setReturnToMyComplaints(true);
+                    navigateToTab('center');
+                  }}
+                  onContinueDraft={(draft) => {
+                    setShowMyComplaintsModal(false);
+                    setComplaintToEdit(null);
+                    setDraftToEdit(draft);
                     setReturnToMyComplaints(true);
                     navigateToTab('center');
                   }}
@@ -309,6 +345,10 @@ function MainApp() {
             visible={showNotificationsModal}
             onClose={() => setShowNotificationsModal(false)}
             onSelectComplaint={(c) => setActiveComplaintDetail(c)}
+            onOpenSavedDrafts={() => {
+              setShowNotificationsModal(false);
+              setShowMyComplaintsModal(true);
+            }}
           />
         )}
 
@@ -385,11 +425,15 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <ComplaintsProvider>
-          <FixbeeAlertProvider>
-            <MainApp />
-          </FixbeeAlertProvider>
-        </ComplaintsProvider>
+        <OfflineDraftsProvider>
+          <ComplaintsProvider>
+            <ConnectivityProvider>
+              <FixbeeAlertProvider>
+                <MainApp />
+              </FixbeeAlertProvider>
+            </ConnectivityProvider>
+          </ComplaintsProvider>
+        </OfflineDraftsProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

@@ -66,3 +66,14 @@ endpoint. Separately configure Android FCM v1 credentials in EAS and an Apple
 APNs key before expecting remote notifications to arrive. iOS device builds
 additionally require an Apple Developer account. Notification taps open the
 app's notification view.
+
+### Offline complaint drafts
+
+Student complaint forms are saved as user-scoped drafts on the device, with
+photos kept in persistent native storage (or IndexedDB on web). When internet
+connectivity returns while the app can run, Fixbee creates an in-app notification
+and sends a mobile push notification if a device token is registered. A
+force-stopped app cannot observe a connectivity change; it checks for recovery
+on the next launch. Drafts are not submitted automatically: image validation
+and submission require internet access and fresh campus GPS verification
+(50-metre accuracy or better), and the backend rechecks the campus boundary.

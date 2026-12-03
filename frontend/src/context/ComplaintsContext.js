@@ -303,6 +303,23 @@ const createComplaint = async (complaintData) => {
     throw new Error('Only students can submit complaints.');
   }
 
+  if (complaintData.clientDraftId) {
+    try {
+      const existing = await apiService.get(
+        `/complaints/draft-submissions/${encodeURIComponent(complaintData.clientDraftId)}`,
+        null,
+        { timeoutMs: 15000 }
+      );
+      if (existing?.data) {
+        replaceComplaint(existing.data);
+        refreshAfterMutation('complaint submission retry');
+        return existing.data;
+      }
+    } catch (error) {
+      if (error.status !== 404) throw error;
+    }
+  }
+
   const formData = await createImageFormData(
     complaintData.imageUrl,
     'complaintImage',
@@ -318,10 +335,15 @@ const createComplaint = async (complaintData) => {
       latitude: complaintData.latitude,
       longitude: complaintData.longitude,
       accuracy: complaintData.accuracy,
+      locationCapturedAt: complaintData.locationCapturedAt,
+      clientDraftId: complaintData.clientDraftId,
+      source: complaintData.source,
     }
   );
 
-  const response = await apiService.post('/complaints', formData, true);
+  const response = await apiService.post('/complaints', formData, true, {
+    timeoutMs: 60000,
+  });
 
   replaceComplaint(response.data);
   refreshAfterMutation('complaint submission');
@@ -330,11 +352,17 @@ const createComplaint = async (complaintData) => {
 };
 
 
-  const generateAIDetails = async (imageUri, shortPrompt) => {
+  const generateAIDetails = async (imageUri, shortPrompt, location) => {
     const formData = await createImageFormData(imageUri, 'complaintImage', {
       description: shortPrompt,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      accuracy: location.accuracy,
+      locationCapturedAt: location.locationCapturedAt,
     });
-    const response = await apiService.post('/complaints/generate-details', formData, true);
+    const response = await apiService.post('/complaints/generate-details', formData, true, {
+      timeoutMs: 90000,
+    });
     return { success: true, data: response.data };
   };
 
@@ -449,6 +477,14 @@ const createComplaint = async (complaintData) => {
     setNotifications((current) => current.map((notification) => ({ ...notification, isRead: true })));
   };
 
+  const upsertNotification = useCallback((notification) => {
+    const notificationId = String(getId(notification));
+    setNotifications((current) => [
+      notification,
+      ...current.filter((item) => String(getId(item)) !== notificationId),
+    ]);
+  }, []);
+
   const fetchAdminUsers = async (params = {}) => {
     const response = await apiService.get('/admin/users', params);
     return response.data;
@@ -497,6 +533,7 @@ const createComplaint = async (complaintData) => {
         getAdminAnalyticsData,
         markNotificationRead,
         markAllNotificationsRead,
+        upsertNotification,
         fetchAdminUsers,
         updateUserRole,
       }}

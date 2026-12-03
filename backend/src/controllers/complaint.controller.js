@@ -11,6 +11,8 @@ import {
     toggleComplaintLike,
     updateComplaint,
     deleteComplaint,
+    getComplaintByDraftId,
+    validateComplaintCoordinates,
 } from "../services/complaint.service.js";
 
 import ApiResponse from "../utils/ApiResponse.js";
@@ -296,6 +298,8 @@ export const generateComplaintDetailsController = asyncHandler(
                 );
             }
 
+            validateComplaintCoordinates(req.body, { requireFresh: true });
+
             // Validate the image and generate details in one model request.
             const details = await generateComplaintDetails(file, description, req.user.id);
 
@@ -340,6 +344,18 @@ export const generateComplaintDetailsController = asyncHandler(
                 await fs.unlink(file.path).catch(() => { });
             }
         }
+    }
+);
+
+export const getComplaintByDraftIdController = asyncHandler(
+    async (req, res) => {
+        const complaint = await getComplaintByDraftId(
+            req.params.draftId,
+            req.user
+        );
+        return res.status(200).json(
+            new ApiResponse(200, complaint, "Draft submission found")
+        );
     }
 );
 

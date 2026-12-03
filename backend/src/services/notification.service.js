@@ -97,6 +97,49 @@ export const createNotificationSafely = async (data) => {
     }
 };
 
+export const createConnectivityRestoredNotification = async (
+    userId,
+    eventId,
+    pendingDraftCount
+) => {
+    const title = "Internet Restored";
+    const draftLabel = pendingDraftCount === 1 ? "draft" : "drafts";
+    const message = `Internet restored! You have ${pendingDraftCount} pending complaint ${draftLabel}. Open Fixbee to validate your image and submit your complaint.`;
+    let notification;
+
+    try {
+        notification = await Notification.create({
+            recipient: userId,
+            title,
+            message,
+            type: "connectivity_restored",
+            connectivityEventId: eventId,
+        });
+    } catch (error) {
+        if (error?.code !== 11000) throw error;
+
+        notification = await Notification.findOne({
+            recipient: userId,
+            connectivityEventId: eventId,
+        });
+        if (!notification) throw error;
+        return notification;
+    }
+
+    void sendPushNotification({
+        recipient: userId,
+        notificationId: notification._id,
+        title,
+        message,
+        type: "connectivity_restored",
+        navigationTarget: "saved-drafts",
+    }).catch((error) => {
+        console.error("Connectivity-restored push notification dispatch failed:", error.message);
+    });
+
+    return notification;
+};
+
 // Get logged-in user's notifications
 export const getMyNotifications = async (
     userId,
