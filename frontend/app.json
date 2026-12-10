@@ -3,6 +3,13 @@
     "name": "Fixbee",
     "slug": "fixbee",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/35c182d7-1428-43c5-a858-400a0126c64e",
+      "checkAutomatically": "ON_LOAD"
+    },
     "scheme": "fixbee",
     "description": "Fixbee - Buzz it, fix it! College Campus Repair & Complaint Management App",
     "orientation": "portrait",
@@ -26,6 +33,7 @@
     },
     "plugins": [
       "expo-web-browser",
+      "expo-status-bar",
       [
         "expo-notifications",
         {
