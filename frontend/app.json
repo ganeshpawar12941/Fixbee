@@ -19,7 +19,10 @@
     "primaryColor": "#FFB800",
     "ios": {
       "bundleIdentifier": "com.ganeshpawar.fixbee",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.ganeshpawar.fixbee",
@@ -40,14 +43,13 @@
           "color": "#FFB800",
           "icon": "./assets/android-icon-monochrome.png"
         }
-
       ],
       [
-    "expo-location",
-    {
-      "locationWhenInUsePermission": "Fixbee needs your location to verify that you are inside the college campus when submitting complaints."
-    }
-  ]
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Fixbee needs your location to verify that you are inside the college campus when submitting complaints."
+        }
+      ]
     ],
     "extra": {
       "eas": {
