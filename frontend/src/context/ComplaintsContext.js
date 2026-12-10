@@ -71,6 +71,8 @@ export const ComplaintsProvider = ({ children }) => {
   const [activeSeverity, setActiveSeverity] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const feedRequestId = useRef(0);
+  const accountRequestId = useRef(0);
+  const feedUserId = useRef(null);
 
   const feedParams = useMemo(() => ({
     category: activeCategory === 'all' ? undefined : activeCategory,
@@ -103,6 +105,9 @@ export const ComplaintsProvider = ({ children }) => {
   };
 
   const loadAccountData = async () => {
+    const requestId = ++accountRequestId.current;
+    const canApplyResult = () => requestId === accountRequestId.current;
+
     if (!user) {
       setComplaints([]);
       setFeedItems([]);
@@ -115,73 +120,71 @@ export const ComplaintsProvider = ({ children }) => {
 
     const role = user.role;
     const tasks = [];
-    if (role === 'student') {
+    const addTask = (label, request, apply) => {
       tasks.push(
-        fetchAllPages('/complaints/my').then(({ rows }) => ({ type: 'mine', rows })),
-        apiService.get('/dashboard/student').then((response) => ({ type: 'studentDashboard', data: response.data })),
+        request
+          .then((result) => {
+            if (canApplyResult()) apply(result);
+          })
+          .catch((error) => {
+            console.error(`Failed to load ${label}.`, error);
+          })
+      );
+    };
+
+    if (role === 'student') {
+      addTask('student complaints', fetchAllPages('/complaints/my'), ({ rows }) => {
+        setComplaints((current) => {
+          const existingDetails = new Map(current.map((item) => [String(getId(item)), item]));
+          return rows.map((item) => {
+            const previous = existingDetails.get(String(getId(item)));
+            return withCurrentStudent({
+              ...(previous || {}),
+              ...item,
+              student: item.student || previous?.student,
+            }, user);
+          });
+        });
+      });
+      addTask(
+        'student dashboard',
+        apiService.get('/dashboard/student'),
+        (response) => setStudentDashboard(response.data)
       );
     } else {
-      tasks.push(
-        fetchAllPages('/complaints/management').then(({ rows }) => ({ type: 'management', rows })),
-        apiService.get('/dashboard/management').then((response) => ({ type: 'managementDashboard', data: response.data })),
+      addTask('management complaints', fetchAllPages('/complaints/management'), ({ rows }) => {
+        setComplaints((current) => {
+          const existingDetails = new Map(current.map((item) => [String(getId(item)), item]));
+          return rows.map((item) => {
+            const previous = existingDetails.get(String(getId(item)));
+            return withCurrentStudent({
+              ...(previous || {}),
+              ...item,
+              student: item.student || previous?.student,
+            }, user);
+          });
+        });
+      });
+      addTask(
+        'management dashboard',
+        apiService.get('/dashboard/management'),
+        (response) => setManagementDashboard(response.data)
       );
       if (role === 'admin') {
-        tasks.push(
-          apiService.get('/dashboard/admin/analytics')
-            .then((response) => ({ type: 'adminAnalytics', data: response.data }))
+        addTask(
+          'administrator analytics',
+          apiService.get('/dashboard/admin/analytics'),
+          (response) => setAdminAnalytics(response.data)
         );
       }
     }
-    tasks.push(
-      fetchAllPages('/notifications').then(({ rows }) => ({ type: 'notifications', rows }))
+    addTask(
+      'notifications',
+      fetchAllPages('/notifications'),
+      ({ rows }) => setNotifications(rows)
     );
 
-    const settledResults = await Promise.allSettled(tasks);
-    const results = settledResults.flatMap((result) => {
-      if (result.status === 'fulfilled') return [result.value];
-      console.error('Failed to load one or more account dashboard resources.', result.reason);
-      return [];
-    });
-    const mineResult = results.find((result) => result.type === 'mine');
-    const scopedResult = results.find((result) => result.type === 'management');
-    const studentDashboardResult = results.find((result) => result.type === 'studentDashboard');
-    const managementDashboardResult = results.find((result) => result.type === 'managementDashboard');
-    const adminAnalyticsResult = results.find((result) => result.type === 'adminAnalytics');
-    const notificationsResult = results.find((result) => result.type === 'notifications');
-
-    if (studentDashboardResult) setStudentDashboard(studentDashboardResult.data);
-    if (managementDashboardResult) setManagementDashboard(managementDashboardResult.data);
-    if (adminAnalyticsResult) setAdminAnalytics(adminAnalyticsResult.data);
-    if (notificationsResult) setNotifications(notificationsResult.rows);
-
-    if (role === 'student' && mineResult) {
-      setComplaints((current) => {
-        const existingDetails = new Map(current.map((item) => [String(getId(item)), item]));
-        return mineResult.rows.map((item) => {
-          const previous = existingDetails.get(String(getId(item)));
-          return withCurrentStudent({
-            ...(previous || {}),
-            ...item,
-            student: item.student || previous?.student,
-          }, user);
-        });
-      });
-    } else if (
-      scopedResult
-      && (role === 'admin' || role === 'warden' || role === 'infrastructure_dean')
-    ) {
-      setComplaints((current) => {
-        const existingDetails = new Map(current.map((item) => [String(getId(item)), item]));
-        return scopedResult.rows.map((item) => {
-          const previous = existingDetails.get(String(getId(item)));
-          return withCurrentStudent({
-            ...(previous || {}),
-            ...item,
-            student: item.student || previous?.student,
-          }, user);
-        });
-      });
-    }
+    await Promise.all(tasks);
   };
 
   const refreshLocalData = async ({ resetFeedFilters = false } = {}) => {
@@ -227,6 +230,8 @@ export const ComplaintsProvider = ({ children }) => {
 
   useEffect(() => {
     if (!user) {
+      feedRequestId.current += 1;
+      feedUserId.current = null;
       setComplaints([]);
       setFeedItems([]);
       setNotifications([]);
@@ -236,16 +241,22 @@ export const ComplaintsProvider = ({ children }) => {
       return undefined;
     }
 
+    const currentUserId = user.id || user._id;
+    const isNewUser = feedUserId.current !== currentUserId;
+    feedUserId.current = currentUserId;
     const timer = setTimeout(() => {
       loadFeed().catch((error) => {
         console.error('Failed to load the complaint feed.', error);
       });
-    }, 250);
+    }, isNewUser ? 0 : 250);
     return () => clearTimeout(timer);
   }, [user?.id, user?._id, feedParams]);
 
   useEffect(() => {
-    if (!user) return undefined;
+    if (!user) {
+      accountRequestId.current += 1;
+      return undefined;
+    }
     let active = true;
     loadAccountData().catch((error) => {
       if (active) console.error('Failed to load account data from the FixBee API.', error);

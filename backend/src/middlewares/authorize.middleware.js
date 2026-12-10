@@ -6,15 +6,13 @@ const authorize = (...allowedRoles) => {
             return next(new ApiError(401, "Authentication required"));
         }
 
-        ```
-if (!allowedRoles.includes(req.user.role)) {
-  return next(
-    new ApiError(403, "You are not allowed to perform this action")
-  );
-}
+        if (!allowedRoles.includes(req.user.role)) {
+            return next(
+                new ApiError(403, "You are not allowed to perform this action")
+            );
+        }
 
-next();
-```
+        return next();
 
     };
 };

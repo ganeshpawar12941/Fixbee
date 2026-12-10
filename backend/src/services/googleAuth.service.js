@@ -5,6 +5,13 @@ import env from "../config/env.js";
 
 const client = new OAuth2Client();
 
+const normalizeEmailDomain = (domain) => domain
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, "")
+    .replace(/^\.+/, "")
+    .replace(/\.+$/, "");
+
 /**
  * Verify a Google ID token and find-or-create the matching user.
  * Enforces the college email-domain restriction.
@@ -53,11 +60,12 @@ async function authenticateWithGoogle(idToken) {
         throw new ApiError(401, "Google account must provide a verified email");
     }
 
-    const normalizedEmail = email.toLowerCase();
-    const adminEmailDomain = env.adminEmailDomain.trim().toLowerCase();
-    const studentEmailDomain = env.collegeEmailDomain.trim().toLowerCase();
-    const isAdminEmail = normalizedEmail.endsWith(`@${adminEmailDomain}`);
-    const isStudentEmail = normalizedEmail.endsWith(`@${studentEmailDomain}`);
+    const normalizedEmail = email.trim().toLowerCase();
+    const emailDomain = normalizedEmail.split("@").pop();
+    const adminEmailDomain = normalizeEmailDomain(env.adminEmailDomain);
+    const studentEmailDomain = normalizeEmailDomain(env.collegeEmailDomain);
+    const isAdminEmail = emailDomain === adminEmailDomain;
+    const isStudentEmail = emailDomain === studentEmailDomain;
 
     // 2. Allow verified administrator and student email domains.
     if (!isAdminEmail && !isStudentEmail) {

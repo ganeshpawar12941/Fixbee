@@ -19,44 +19,30 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const loadStoredSession = async () => {
+    let restoredUser = null;
+    let restoredToken = null;
+
     try {
-      const storedIntro = await AsyncStorage.getItem('@fixbee_intro_seen');
+      const storedValues = await AsyncStorage.multiGet([
+        '@fixbee_intro_seen',
+        '@fixbee_user',
+        '@fixbee_token',
+      ]);
+      const storedIntro = storedValues[0][1];
       if (storedIntro === 'true') {
         setHasSeenIntro(true);
       }
 
-      const storedUser = await AsyncStorage.getItem('@fixbee_user');
-      const storedToken = await AsyncStorage.getItem('@fixbee_token');
+      const storedUser = storedValues[1][1];
+      restoredToken = storedValues[2][1];
 
-      if (storedUser && isSignedAccessToken(storedToken)) {
-        const parsedUser = JSON.parse(storedUser);
-        if (!parsedUser?.id || !parsedUser?.role) {
+      if (storedUser && isSignedAccessToken(restoredToken)) {
+        restoredUser = JSON.parse(storedUser);
+        if (!restoredUser?.id || !restoredUser?.role) {
           throw new Error('Stored account is missing required profile data.');
         }
-        try {
-          const response = await apiService.get('/auth/me');
-          const currentToken = await AsyncStorage.getItem('@fixbee_token');
-          const verifiedUser = response?.data?.user;
-          if (!verifiedUser?.id || !verifiedUser?.role) {
-            throw new Error('The server did not return a valid user profile.');
-          }
-          const currentUser = { ...parsedUser, ...verifiedUser };
-          await AsyncStorage.setItem('@fixbee_user', JSON.stringify(currentUser));
-          setUser(currentUser);
-          setToken(currentToken || storedToken);
-        } catch (error) {
-          if (error.status === 401 || error.status === 403) {
-            await AsyncStorage.multiRemove([
-              '@fixbee_user',
-              '@fixbee_token',
-              '@fixbee_refresh_token',
-            ]);
-          } else {
-            setUser(parsedUser);
-            setToken(storedToken);
-            console.warn('Could not verify the stored session with the server.', error);
-          }
-        }
+        setUser(restoredUser);
+        setToken(restoredToken);
       } else if (storedUser || storedToken) {
         await AsyncStorage.multiRemove([
           '@fixbee_user',
@@ -68,6 +54,62 @@ export const AuthProvider = ({ children }) => {
       console.error('Failed to restore session', e);
     } finally {
       setIsLoading(false);
+    }
+
+    if (!restoredUser || !restoredToken) return;
+
+    try {
+      const response = await apiService.get('/auth/me');
+      const currentToken = await AsyncStorage.getItem('@fixbee_token');
+      if (currentToken !== restoredToken) {
+        if (!currentToken) {
+          setUser(null);
+          setToken(null);
+          return;
+        }
+
+        const currentUserData = await AsyncStorage.getItem('@fixbee_user');
+        if (!currentUserData) return;
+        const currentStoredUser = JSON.parse(currentUserData);
+        if (currentStoredUser?.id !== restoredUser.id) return;
+        setToken(currentToken);
+      }
+
+      const verifiedUser = response?.data?.user;
+      if (!verifiedUser?.id || !verifiedUser?.role) {
+        throw new Error('The server did not return a valid user profile.');
+      }
+
+      const currentUser = { ...restoredUser, ...verifiedUser };
+      await AsyncStorage.setItem('@fixbee_user', JSON.stringify(currentUser));
+      setUser(currentUser);
+    } catch (error) {
+      let currentToken;
+      try {
+        currentToken = await AsyncStorage.getItem('@fixbee_token');
+      } catch (storageError) {
+        console.error('Could not confirm the stored session after verification failed.', storageError);
+        return;
+      }
+      if (currentToken !== restoredToken) {
+        if (!currentToken) {
+          setUser(null);
+          setToken(null);
+        }
+        return;
+      }
+
+      if (error.status === 401 || error.status === 403) {
+        await AsyncStorage.multiRemove([
+          '@fixbee_user',
+          '@fixbee_token',
+          '@fixbee_refresh_token',
+        ]);
+        setUser(null);
+        setToken(null);
+      } else {
+        console.warn('Could not verify the stored session with the server.', error);
+      }
     }
   };
 

@@ -24,7 +24,11 @@ export default function GoogleSignInButton({
   const handledResponse = useRef(null);
 
   useEffect(() => {
-    if (!response || response === handledResponse.current) return;
+    if (!response) {
+      handledResponse.current = null;
+      return;
+    }
+    if (response === handledResponse.current) return;
     handledResponse.current = response;
 
     if (response.type === 'success') {

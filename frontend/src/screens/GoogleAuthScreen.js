@@ -112,6 +112,7 @@ export default function GoogleAuthScreen() {
                 webClientId,
                 iosClientId,
                 androidClientId,
+                selectAccount: true,
               }}
               configured={hasGoogleConfiguration}
               disabled={authenticating || isLoading}
