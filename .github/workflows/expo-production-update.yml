@@ -37,3 +37,4 @@ jobs:
         run: npx eas-cli@latest update --channel production --environment production --message "Automatic production update" --non-interactive
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          FIXBEE_ANDROID_FIREBASE_CONFIGURED: "true"

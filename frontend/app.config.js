@@ -6,6 +6,9 @@ const configuredGoogleServicesFile = process.env.GOOGLE_SERVICES_FILE?.trim();
 const googleServicesFile = configuredGoogleServicesFile
   ? path.resolve(__dirname, configuredGoogleServicesFile)
   : path.join(__dirname, 'google-services.json');
+const hasGoogleServicesFile = fs.existsSync(googleServicesFile);
+const isAndroidFirebaseConfigured = hasGoogleServicesFile
+  || process.env.FIXBEE_ANDROID_FIREBASE_CONFIGURED === 'true';
 
 if (!googleIosClientId) {
   throw new Error("Missing EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID");
@@ -24,13 +27,13 @@ module.exports = ({ config }) => ({
   ...config,
   android: {
     ...config.android,
-    ...(fs.existsSync(googleServicesFile)
+    ...(hasGoogleServicesFile
       ? { googleServicesFile }
       : {}),
   },
   extra: {
     ...config.extra,
-    fixbeeAndroidFirebaseConfigured: fs.existsSync(googleServicesFile),
+    fixbeeAndroidFirebaseConfigured: isAndroidFirebaseConfigured,
   },
   plugins: [
     ...(config.plugins || []).filter(
