@@ -11,7 +11,7 @@ require an installed development build.
 ### Configure Google sign-in and API access
 
 Create a Web OAuth client and an Android OAuth client in Google Cloud Console.
-The Android client must use package `com.ganeshpawar.fixbee` and the SHA-1
+The Android client must use package `com.ganeshpawar.fixbee` and the SHA-1yu890
 fingerprint of the EAS Android signing key. Retrieve it with
 `npx eas-cli@latest credentials -p android`. For iOS, create an iOS OAuth client
 for bundle ID `com.ganeshpawar.fixbee`; set its client ID so the native URL scheme

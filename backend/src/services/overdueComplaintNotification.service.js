@@ -41,7 +41,7 @@ const getResponsibleContact = (complaint) => {
     return `${authorityTitle}: ${manager.name}${email}`;
 };
 
-const sendOverdueAlert = async (complaint, admin, daysUnresolved) => {
+const getOverdueDetails = (complaint, daysUnresolved) => {
     const location = getLocationLabel(complaint.locationType);
     const studentName = complaint.student?.name || "Unknown";
     const studentEmail = complaint.student?.email || "Unavailable";
@@ -49,9 +49,7 @@ const sendOverdueAlert = async (complaint, admin, daysUnresolved) => {
     const submittedAt = new Date(complaint.createdAt).toLocaleString("en-IN", {
         timeZone: "Asia/Kolkata",
     });
-    const complaintId = complaint._id.toString();
-    const deduplicationKey = `overdue-complaint:${complaintId}:${admin._id}`;
-    const details = [
+    return [
         `URGENT: This complaint has remained unresolved for ${daysUnresolved} days.`,
         "Immediate physical inspection and follow-up are required.",
         `Title: ${complaint.title}`,
@@ -66,37 +64,17 @@ const sendOverdueAlert = async (complaint, admin, daysUnresolved) => {
         `Coordinates: ${complaint.coordinates?.latitude ?? "Unavailable"}, ${complaint.coordinates?.longitude ?? "Unavailable"}`,
         `Image: ${complaint.imageUrl}`,
     ].join("\n");
+};
 
-    let notification;
-    try {
-        notification = await Notification.create({
-            recipient: admin._id,
-            title: ALERT_TITLE,
-            message: details,
-            type: "complaint_overdue",
-            relatedComplaint: complaint._id,
-            deduplicationKey,
-        });
-    } catch (error) {
-        if (error?.code === 11000) {
-            return false;
-        }
-        throw error;
-    }
-
-    const pushMessage = `Immediate physical follow-up required: "${complaint.title}" (${location}) has remained ${complaint.status.replace("_", " ")} for ${daysUnresolved} days.`;
-    void sendPushNotification({
-        recipient: admin._id,
-        notificationId: notification._id,
-        title: ALERT_TITLE,
-        message: pushMessage,
-        type: "complaint_overdue",
-        relatedComplaint: complaint._id,
-    }).catch((error) => {
-        console.error("Overdue complaint push notification failed:", error.message);
+const getOverdueEmailHtml = (complaint, daysUnresolved) => {
+    const location = getLocationLabel(complaint.locationType);
+    const studentName = complaint.student?.name || "Unknown";
+    const studentEmail = complaint.student?.email || "Unavailable";
+    const responsibleContact = getResponsibleContact(complaint);
+    const submittedAt = new Date(complaint.createdAt).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
     });
-
-    const emailHtml = `
+    return `
         <h2>${escapeHtml(ALERT_TITLE)}</h2>
         <p><strong>Immediate physical inspection and follow-up are required.</strong></p>
         <p>This complaint has remained unresolved for ${daysUnresolved} days.</p>
@@ -115,16 +93,147 @@ const sendOverdueAlert = async (complaint, admin, daysUnresolved) => {
         <p><a href="${escapeHtml(complaint.imageUrl)}">View complaint image</a></p>
         <p>Please coordinate the required on-site action and ensure the complaint is addressed.</p>
     `;
+};
+
+const getOverduePushMessage = (complaint, daysUnresolved) => (
+    `Immediate physical follow-up required: "${complaint.title}" (${getLocationLabel(complaint.locationType)}) has remained ${complaint.status.replace("_", " ")} for ${daysUnresolved} days.`
+);
+
+const sendOverdueAlert = async (complaint, admin, daysUnresolved) => {
+    const complaintId = complaint._id.toString();
+    const deduplicationKey = `overdue-complaint:${complaintId}:${admin._id}`;
+    let notification;
+    try {
+        notification = await Notification.create({
+            recipient: admin._id,
+            title: ALERT_TITLE,
+            message: getOverdueDetails(complaint, daysUnresolved),
+            type: "complaint_overdue",
+            relatedComplaint: complaint._id,
+            deduplicationKey,
+        });
+    } catch (error) {
+        if (error?.code === 11000) {
+            return false;
+        }
+        throw error;
+    }
+
+    const pushMessage = getOverduePushMessage(complaint, daysUnresolved);
+    void sendPushNotification({
+        recipient: admin._id,
+        notificationId: notification._id,
+        title: ALERT_TITLE,
+        message: pushMessage,
+        type: "complaint_overdue",
+        relatedComplaint: complaint._id,
+    }).catch((error) => {
+        console.error("Overdue complaint push notification failed:", error.message);
+    });
 
     void sendEmailSafely({
         to: admin.email,
         subject: `${ALERT_TITLE}: ${complaint.title.replace(/[\r\n]/g, " ")}`,
-        html: emailHtml,
+        html: getOverdueEmailHtml(complaint, daysUnresolved),
     }).catch((error) => {
         console.error("Overdue complaint email failed:", error.message);
     });
 
     return true;
+};
+
+const refreshLegacyOverdueNotifications = async (admins, now) => {
+    const adminById = new Map(
+        admins.map((admin) => [String(admin._id), admin])
+    );
+    const legacyMessagePattern = /\nComplaint ID: [0-9a-f]{24}(?:\r?\n|$)/i;
+    const cursor = Notification.find({
+        type: "complaint_overdue",
+        message: legacyMessagePattern,
+    })
+        .select("_id recipient message relatedComplaint")
+        .populate({
+            path: "relatedComplaint",
+            select: "title description locationType category severity status createdAt imageUrl coordinates student assignedManagement",
+            populate: [
+                { path: "student", select: "name email" },
+                { path: "assignedManagement", select: "name email role wardenType" },
+            ],
+        })
+        .lean()
+        .cursor({ batchSize: BATCH_SIZE });
+
+    try {
+        for await (const legacyNotification of cursor) {
+            const complaint = legacyNotification.relatedComplaint;
+            let message;
+
+            if (complaint) {
+                const daysUnresolved = Math.floor(
+                    (now.getTime() - new Date(complaint.createdAt).getTime()) / DAY_MS
+                );
+                message = getOverdueDetails(complaint, daysUnresolved);
+            } else {
+                const lines = legacyNotification.message
+                    .split(/\r?\n/)
+                    .filter((line) => !line.startsWith("Complaint ID:"));
+                const locationIndex = lines.findIndex((line) => line.startsWith("Location:"));
+                lines.splice(
+                    locationIndex < 0 ? 2 : locationIndex + 1,
+                    0,
+                    "Contact: Not assigned; contact campus administration."
+                );
+                message = lines.join("\n");
+            }
+
+            const updateResult = await Notification.updateOne(
+                {
+                    _id: legacyNotification._id,
+                    message: legacyMessagePattern,
+                },
+                {
+                    $set: {
+                        message,
+                        ...(complaint && ACTIVE_STATUSES.includes(complaint.status)
+                            ? { isRead: false }
+                            : {}),
+                    },
+                }
+            );
+            if (!updateResult.modifiedCount || !complaint) {
+                continue;
+            }
+
+            const admin = adminById.get(String(legacyNotification.recipient));
+            if (!admin || !ACTIVE_STATUSES.includes(complaint.status)) {
+                continue;
+            }
+
+            const daysUnresolved = Math.floor(
+                (now.getTime() - new Date(complaint.createdAt).getTime()) / DAY_MS
+            );
+            void sendPushNotification({
+                recipient: admin._id,
+                notificationId: legacyNotification._id,
+                title: ALERT_TITLE,
+                message: `Updated contact: ${getResponsibleContact(complaint)}. ${getOverduePushMessage(complaint, daysUnresolved)}`,
+                type: "complaint_overdue",
+                relatedComplaint: complaint._id,
+            }).catch((error) => {
+                console.error("Updated overdue complaint push notification failed:", error.message);
+            });
+
+            void sendEmailSafely({
+                to: admin.email,
+                subject: `UPDATED: ${ALERT_TITLE}: ${complaint.title.replace(/[\r\n]/g, " ")}`,
+                html: getOverdueEmailHtml(complaint, daysUnresolved),
+            }).catch((error) => {
+                console.error("Updated overdue complaint email failed:", error.message);
+            });
+        }
+    } finally {
+        await cursor.close();
+    }
 };
 
 export const runOverdueComplaintNotificationSweep = async (now = new Date()) => {
@@ -142,6 +251,8 @@ export const runOverdueComplaintNotificationSweep = async (now = new Date()) => 
         })
             .select("_id name email")
             .lean();
+
+        await refreshLegacyOverdueNotifications(admins, now);
 
         if (admins.length === 0) {
             console.error("Cannot send overdue complaint alerts: no active admin accounts exist.");
