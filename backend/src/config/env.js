@@ -36,6 +36,7 @@ const env = {
   ].filter(Boolean).flatMap((value) => value.split(",")).map((value) => value.trim()).filter(Boolean)
     .filter((value, index, values) => values.indexOf(value) === index),
   collegeEmailDomain: process.env.COLLEGE_EMAIL_DOMAIN || "students.git.edu",
+  adminEmailDomain: process.env.ADMIN_EMAIL_DOMAIN || "git.edu",
   jwtAccessSecret: process.env.JWT_ACCESS_SECRET,
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET,
   jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m",

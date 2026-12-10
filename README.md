@@ -28,8 +28,10 @@ On the backend, set `GOOGLE_CLIENT_ID` for existing deployments and allow the
 accepted audiences with `GOOGLE_CLIENT_IDS` or the platform-specific
 `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID`, and
 `GOOGLE_ANDROID_CLIENT_ID`. The server verifies ID tokens and enforces
-`COLLEGE_EMAIL_DOMAIN`. Keep CORS configured for Expo web origins; native API
-requests do not use browser CORS.
+`COLLEGE_EMAIL_DOMAIN` for student accounts. Verified accounts matching
+`ADMIN_EMAIL_DOMAIN` (default `git.edu`) are assigned the admin role at sign-in.
+Keep CORS configured for Expo web origins; native API requests do not use
+browser CORS.
 
 ### Link and build with EAS
 

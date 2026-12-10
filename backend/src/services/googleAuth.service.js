@@ -54,12 +54,16 @@ async function authenticateWithGoogle(idToken) {
     }
 
     const normalizedEmail = email.toLowerCase();
+    const adminEmailDomain = env.adminEmailDomain.trim().toLowerCase();
+    const studentEmailDomain = env.collegeEmailDomain.trim().toLowerCase();
+    const isAdminEmail = normalizedEmail.endsWith(`@${adminEmailDomain}`);
+    const isStudentEmail = normalizedEmail.endsWith(`@${studentEmailDomain}`);
 
-    // 2. Enforce college email domain.
-    if (!normalizedEmail.endsWith(`@${env.collegeEmailDomain.toLowerCase()}`)) {
+    // 2. Allow verified administrator and student email domains.
+    if (!isAdminEmail && !isStudentEmail) {
         throw new ApiError(
             403,
-            `Only ${env.collegeEmailDomain} accounts are allowed`
+            `Only ${adminEmailDomain} or ${studentEmailDomain} accounts are allowed`
         );
     }
 
@@ -72,7 +76,10 @@ async function authenticateWithGoogle(idToken) {
             email: normalizedEmail,
             name,
             profilePicture: picture || "",
+            role: isAdminEmail ? "admin" : "student",
         });
+    } else if (isAdminEmail) {
+        user.role = "admin";
     }
 
     if (!user.isActive) {
