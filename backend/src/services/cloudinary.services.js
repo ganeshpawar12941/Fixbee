@@ -14,9 +14,13 @@ export const uploadImage = async (
             folder,
             resource_type: "image",
         });
+        const optimizedUrl = result.secure_url.replace(
+            "/upload/",
+            "/upload/f_auto,q_auto:good,c_limit,w_1600,h_1600/"
+        );
 
         return {
-            url: result.secure_url,
+            url: optimizedUrl,
             publicId: result.public_id,
         };
     } catch (error) {

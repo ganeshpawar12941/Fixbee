@@ -140,49 +140,35 @@ const getManagementDashboard = async (user) => {
 
     // Fetch dashboard information
     const [
-        totalComplaints,
-        submitted,
-        underReview,
-        inProgress,
-        resolved,
-        rejected,
+        complaintStatsRows,
         recentComplaints,
         categoryBreakdown,
         severityBreakdown,
     ] = await Promise.all([
-
-        // Total complaints
-        Complaint.countDocuments(filter),
-
-        // Submitted
-        Complaint.countDocuments({
-            ...filter,
-            status: "submitted",
-        }),
-
-        // Under Review
-        Complaint.countDocuments({
-            ...filter,
-            status: "under_review",
-        }),
-
-        // In Progress
-        Complaint.countDocuments({
-            ...filter,
-            status: "in_progress",
-        }),
-
-        // Resolved
-        Complaint.countDocuments({
-            ...filter,
-            status: "resolved",
-        }),
-
-        // Rejected
-        Complaint.countDocuments({
-            ...filter,
-            status: "rejected",
-        }),
+        Complaint.aggregate([
+            { $match: filter },
+            {
+                $group: {
+                    _id: null,
+                    totalComplaints: { $sum: 1 },
+                    submitted: {
+                        $sum: { $cond: [{ $eq: ["$status", "submitted"] }, 1, 0] },
+                    },
+                    underReview: {
+                        $sum: { $cond: [{ $eq: ["$status", "under_review"] }, 1, 0] },
+                    },
+                    inProgress: {
+                        $sum: { $cond: [{ $eq: ["$status", "in_progress"] }, 1, 0] },
+                    },
+                    resolved: {
+                        $sum: { $cond: [{ $eq: ["$status", "resolved"] }, 1, 0] },
+                    },
+                    rejected: {
+                        $sum: { $cond: [{ $eq: ["$status", "rejected"] }, 1, 0] },
+                    },
+                },
+            },
+        ]),
 
         // Recent complaints
         Complaint.find(filter)
@@ -230,14 +216,16 @@ const getManagementDashboard = async (user) => {
         ]) : Promise.resolve([]),
     ]);
 
+    const complaintStats = complaintStatsRows[0] || {};
+
     return {
         statistics: {
-            totalComplaints,
-            submitted,
-            underReview,
-            inProgress,
-            resolved,
-            rejected,
+            totalComplaints: complaintStats.totalComplaints || 0,
+            submitted: complaintStats.submitted || 0,
+            underReview: complaintStats.underReview || 0,
+            inProgress: complaintStats.inProgress || 0,
+            resolved: complaintStats.resolved || 0,
+            rejected: complaintStats.rejected || 0,
         },
 
         categoryBreakdown,

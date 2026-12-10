@@ -55,6 +55,8 @@ export default function NotificationsModal({
         return { name: 'close-circle', color: '#EF4444' };
       case 'additional_info_requested':
         return { name: 'information-circle', color: Colors.primary };
+      case 'complaint_overdue':
+        return { name: 'alert-circle', color: '#EF4444' };
       case 'account_role_changed':
         return { name: 'person-circle', color: Colors.primary };
       case 'connectivity_restored':

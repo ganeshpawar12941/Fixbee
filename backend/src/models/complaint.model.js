@@ -166,6 +166,11 @@ const complaintSchema = new mongoose.Schema(
             default: false,
         },
 
+        overdueNotifiedAt: {
+            type: Date,
+            default: null,
+        },
+
         deletedAt: {
             type: Date,
             default: null,
@@ -268,6 +273,14 @@ const complaintSchema = new mongoose.Schema(
 complaintSchema.index({ student: 1, createdAt: -1 });
 complaintSchema.index({ status: 1, category: 1, createdAt: -1 });
 complaintSchema.index({ assignedManagement: 1, status: 1 });
+complaintSchema.index({ locationType: 1, isDeleted: 1, createdAt: -1 });
+complaintSchema.index({ locationType: 1, isDeleted: 1, status: 1 });
+complaintSchema.index({
+    isDeleted: 1,
+    status: 1,
+    overdueNotifiedAt: 1,
+    createdAt: 1,
+});
 
 // Create and export the Complaint model
 complaintSchema.index(

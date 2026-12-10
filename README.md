@@ -77,3 +77,18 @@ force-stopped app cannot observe a connectivity change; it checks for recovery
 on the next launch. Drafts are not submitted automatically: image validation
 and submission require internet access and fresh campus GPS verification
 (50-metre accuracy or better), and the backend rechecks the campus boundary.
+
+### Overdue complaint alerts and image delivery
+
+The backend checks hourly for complaints still in `submitted`, `under_review`,
+or `in_progress` more than seven days after submission. Each active admin
+receives one in-app alert, a mobile push when a device token is registered, and
+an email with the complaint details. MongoDB must create the schemas' declared
+indexes so alerts remain deduplicated across server restarts and replicas.
+Configure backend `EMAIL_USER` and `EMAIL_APP_PASSWORD` for email delivery.
+The hourly scheduler requires a persistent Node server; serverless deployments
+must run the sweep from a scheduled worker instead.
+
+Complaint and resolution uploads remain limited to 5 MB. Cloudinary delivery
+URLs apply automatic format and quality selection and limit displayed images to
+1600 by 1600 pixels; the original Cloudinary asset is retained.

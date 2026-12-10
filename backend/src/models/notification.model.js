@@ -34,8 +34,14 @@ const notificationSchema = new mongoose.Schema(
                 "complaint_rejected",
                 "account_role_changed",
                 "connectivity_restored",
+                "complaint_overdue",
             ],
             required: true,
+        },
+
+        deduplicationKey: {
+            type: String,
+            trim: true,
         },
 
         connectivityEventId: {
@@ -67,6 +73,15 @@ notificationSchema.index(
         unique: true,
         partialFilterExpression: {
             connectivityEventId: { $type: "string" },
+        },
+    }
+);
+notificationSchema.index(
+    { deduplicationKey: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            deduplicationKey: { $type: "string" },
         },
     }
 );

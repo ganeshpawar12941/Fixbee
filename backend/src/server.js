@@ -1,10 +1,15 @@
 import app from "./app.js";
 import connectDB from "./config/database.js";
 import env from "./config/env.js";
+import {
+  startOverdueComplaintNotificationScheduler,
+  stopOverdueComplaintNotificationScheduler,
+} from "./services/overdueComplaintNotification.service.js";
 
 const startServer = async () => {
   // Connect to MongoDB before accepting traffic
   await connectDB();
+  startOverdueComplaintNotificationScheduler();
 
   const server = app.listen(env.PORT, () => {
     console.log(
@@ -15,6 +20,7 @@ const startServer = async () => {
   // ─── Graceful Shutdown ──────────────────────────────────────────────────
   const shutdown = (signal) => {
     console.log(`\nReceived ${signal}. Shutting down gracefully...`);
+    stopOverdueComplaintNotificationScheduler();
     server.close(() => {
       console.log("HTTP server closed.");
       process.exit(0);
