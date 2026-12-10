@@ -44,6 +44,7 @@ export default function GoogleSignInButton({
       });
 
       await GoogleSignin.hasPlayServices();
+      await GoogleSignin.signOut();
       const response = await GoogleSignin.signIn();
       if (!isSuccessResponse(response)) return;
 
