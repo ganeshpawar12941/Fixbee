@@ -136,20 +136,28 @@ export const ComplaintsProvider = ({ children }) => {
       fetchAllPages('/notifications').then(({ rows }) => ({ type: 'notifications', rows }))
     );
 
-    const results = await Promise.all(tasks);
-    const mine = results.find((result) => result.type === 'mine')?.rows || [];
-    const scoped = results.find((result) => result.type === 'management')?.rows || [];
-    const notificationRows = results.find((result) => result.type === 'notifications')?.rows || [];
+    const settledResults = await Promise.allSettled(tasks);
+    const results = settledResults.flatMap((result) => {
+      if (result.status === 'fulfilled') return [result.value];
+      console.error('Failed to load one or more account dashboard resources.', result.reason);
+      return [];
+    });
+    const mineResult = results.find((result) => result.type === 'mine');
+    const scopedResult = results.find((result) => result.type === 'management');
+    const studentDashboardResult = results.find((result) => result.type === 'studentDashboard');
+    const managementDashboardResult = results.find((result) => result.type === 'managementDashboard');
+    const adminAnalyticsResult = results.find((result) => result.type === 'adminAnalytics');
+    const notificationsResult = results.find((result) => result.type === 'notifications');
 
-    setStudentDashboard(results.find((result) => result.type === 'studentDashboard')?.data || null);
-    setManagementDashboard(results.find((result) => result.type === 'managementDashboard')?.data || null);
-    setAdminAnalytics(results.find((result) => result.type === 'adminAnalytics')?.data || null);
-    setNotifications(notificationRows);
+    if (studentDashboardResult) setStudentDashboard(studentDashboardResult.data);
+    if (managementDashboardResult) setManagementDashboard(managementDashboardResult.data);
+    if (adminAnalyticsResult) setAdminAnalytics(adminAnalyticsResult.data);
+    if (notificationsResult) setNotifications(notificationsResult.rows);
 
-    if (role === 'student') {
+    if (role === 'student' && mineResult) {
       setComplaints((current) => {
         const existingDetails = new Map(current.map((item) => [String(getId(item)), item]));
-        return mine.map((item) => {
+        return mineResult.rows.map((item) => {
           const previous = existingDetails.get(String(getId(item)));
           return withCurrentStudent({
             ...(previous || {}),
@@ -158,10 +166,13 @@ export const ComplaintsProvider = ({ children }) => {
           }, user);
         });
       });
-    } else if (role === 'admin' || role === 'warden' || role === 'infrastructure_dean') {
+    } else if (
+      scopedResult
+      && (role === 'admin' || role === 'warden' || role === 'infrastructure_dean')
+    ) {
       setComplaints((current) => {
         const existingDetails = new Map(current.map((item) => [String(getId(item)), item]));
-        return scoped.map((item) => {
+        return scopedResult.rows.map((item) => {
           const previous = existingDetails.get(String(getId(item)));
           return withCurrentStudent({
             ...(previous || {}),
@@ -200,6 +211,13 @@ export const ComplaintsProvider = ({ children }) => {
     const response = await apiService.get('/dashboard/student');
     setStudentDashboard(response.data);
   };
+
+  const refreshNotifications = useCallback(async () => {
+    if (!user) return [];
+    const { rows } = await fetchAllPages('/notifications');
+    setNotifications(rows);
+    return rows;
+  }, [user]);
 
   const refreshAfterMutation = (action) => {
     void refreshLocalData().catch((error) => {
@@ -242,6 +260,7 @@ export const ComplaintsProvider = ({ children }) => {
     return feedItems
       .filter((item) => {
         if (item.isDeleted) return false;
+        if (item.status === 'resolved') return false;
         if (activeCategory !== 'all' && item.category !== activeCategory) return false;
         if (activeLocation !== 'all' && item.locationType !== activeLocation) return false;
         if (activeStatus !== 'all' && item.status !== activeStatus) return false;
@@ -303,7 +322,7 @@ const createComplaint = async (complaintData) => {
     throw new Error('Only students can submit complaints.');
   }
 
-  if (complaintData.clientDraftId) {
+  if (complaintData.clientDraftId && complaintData.source === 'offline_draft') {
     try {
       const existing = await apiService.get(
         `/complaints/draft-submissions/${encodeURIComponent(complaintData.clientDraftId)}`,
@@ -507,6 +526,7 @@ const createComplaint = async (complaintData) => {
         unreadNotificationsCount: notifications.filter((notification) => !notification.isRead).length,
         refreshLocalData,
         refreshStudentDashboard,
+        refreshNotifications,
         sortBy,
         setSortBy,
         activeCategory,

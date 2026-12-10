@@ -63,7 +63,9 @@ export default function HomeScreen({
   const isStudent = user?.role === 'student';
   const statusOptions = [
     { id: 'all', label: 'All' },
-    ...Object.entries(StatusPills).map(([id, status]) => ({ id, label: status.label })),
+    ...Object.entries(StatusPills)
+      .filter(([id]) => id !== 'resolved')
+      .map(([id, status]) => ({ id, label: status.label })),
   ];
   const severityOptions = [{ id: 'all', label: 'All' }, ...SeverityLevels];
   const activeFilterCount = [

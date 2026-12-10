@@ -35,7 +35,7 @@ export default function AdminPanelScreen({ onSelectComplaint }) {
     resolveComplaint,
   } = useComplaints();
   const [refreshing, setRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState('dean'); // 'dean' | 'hostel' | 'all'
+  const [activeTab, setActiveTab] = useState('all'); // 'dean' | 'hostel' | 'all'
   const [selectedActionTarget, setSelectedActionTarget] = useState(null);
   const [showResolveModal, setShowResolveModal] = useState(false);
   const [showUserManagementModal, setShowUserManagementModal] = useState(false);

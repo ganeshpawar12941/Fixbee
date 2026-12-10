@@ -27,14 +27,17 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
   } = useComplaints();
 
   const [refreshing, setRefreshing] = useState(false);
-  const [viewMode, setViewMode] = useState('tickets'); // 'tickets' | 'analytics'
   const [activeStatusFilter, setActiveStatusFilter] = useState('all'); // 'all' | 'submitted' | 'under_review' | 'in_progress' | 'resolved'
-  const [subZoneFilter, setSubZoneFilter] = useState('all'); // For warden: 'all' | 'boys_hostel' | 'girls_hostel'
   const [selectedActionTarget, setSelectedActionTarget] = useState(null);
   const [actionType, setActionType] = useState('status'); // 'status' | 'resolve'
 
   const isWarden = user?.role === 'warden';
   const isDean = user?.role === 'infrastructure_dean';
+  const wardenHostelLabel = user?.wardenType === 'boys_hostel'
+    ? "Boys' Hostel"
+    : user?.wardenType === 'girls_hostel'
+    ? "Girls' Hostel"
+    : 'Hostel';
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -49,55 +52,16 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
 
   const dashboard = getManagementDashboardData();
   const dashboardStats = dashboard.statistics;
-  const currentUserId = user?._id || user?.id;
-  const scopedComplaints = complaints.filter((c) => {
-    if (user?.role === 'admin') return true;
-    const assignedTo = c.assignedManagement?._id || c.assignedManagement?.id || c.assignedManagement;
-    return Boolean(currentUserId && String(assignedTo) === String(currentUserId));
+  const filteredTickets = complaints.filter((c) => {
+    return activeStatusFilter === 'all' || c.status === activeStatusFilter;
   });
 
-  // 2. Status & Sub-zone filtering
-  const filteredTickets = scopedComplaints.filter((c) => {
-    // Status filter
-    if (activeStatusFilter !== 'all' && c.status !== activeStatusFilter) {
-      return false;
-    }
-    // Sub-zone filter for Warden
-    if (isWarden && subZoneFilter !== 'all') {
-      if (c.locationType !== subZoneFilter) return false;
-    }
-    return true;
-  });
-
-  // Calculate stats for this manager's specific jurisdiction
   const totalAssigned = dashboardStats.totalComplaints;
   const newSubmitted = dashboardStats.submitted;
   const underReview = dashboardStats.underReview;
   const inProgress = dashboardStats.inProgress;
   const resolved = dashboardStats.resolved;
   const rejected = dashboardStats.rejected;
-
-  // Analytics calculations
-  const totalSafe = Math.max(totalAssigned, 1);
-  const activePipeline = newSubmitted + underReview + inProgress;
-  const solvedPct = Math.round((resolved / totalSafe) * 100);
-  const activePct = Math.round((activePipeline / totalSafe) * 100);
-  const rejectedPct = Math.round((rejected / totalSafe) * 100);
-
-  // Category Breakdown
-  const categoryBreakdown = (dashboard.categoryBreakdown || [])
-    .map((item) => ({ id: item._id, count: item.count }))
-    .sort((a, b) => b.count - a.count);
-
-  // Severity Breakdown
-  const severityCounts = new Map((dashboard.severityBreakdown || []).map((item) => [item._id, item.count]));
-  const highCount = severityCounts.get('high') || 0;
-  const mediumCount = severityCounts.get('medium') || 0;
-  const lowCount = severityCounts.get('low') || 0;
-
-  // Warden Hostel Split
-  const boysHostelCount = scopedComplaints.filter((c) => c.locationType === 'boys_hostel').length;
-  const girlsHostelCount = scopedComplaints.filter((c) => c.locationType === 'girls_hostel').length;
 
   const allowedNextStatuses = {
     submitted: ['under_review', 'rejected'],
@@ -149,7 +113,7 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
                 {isDean
                   ? 'Dean of Infrastructure Desk'
                   : isWarden
-                  ? 'Chief Hostel Warden Desk'
+                  ? `${wardenHostelLabel} Warden Desk`
                   : 'Management Command Desk'}
               </Text>
               <Text style={styles.deskOfficer}>
@@ -169,7 +133,7 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
               {isDean
                 ? 'Assigned campus and academic infrastructure complaints'
                 : isWarden
-                ? 'Hostel complaints assigned to your account'
+                ? `${wardenHostelLabel} complaints assigned to your account`
                 : 'Assigned facilities'}
             </Text>
           </View>
@@ -198,202 +162,6 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
           </View>
         </View>
 
-        {/* Segmented Mode Toggle: Complaint Queue vs Data & Analytics */}
-        <View style={styles.modeToggleRow}>
-          <TouchableOpacity
-            style={[styles.modeToggleBtn, viewMode === 'tickets' && styles.modeToggleBtnActive]}
-            onPress={() => setViewMode('tickets')}
-            activeOpacity={0.85}
-          >
-            <Ionicons
-              name="list"
-              size={14}
-              color={viewMode === 'tickets' ? '#0A0A0C' : Colors.textSecondary}
-            />
-            <Text style={[styles.modeToggleText, viewMode === 'tickets' && styles.modeToggleTextActive]}>
-              Complaint Queue ({totalAssigned})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.modeToggleBtn, viewMode === 'analytics' && styles.modeToggleBtnActive]}
-            onPress={() => setViewMode('analytics')}
-            activeOpacity={0.85}
-          >
-            <Ionicons
-              name="bar-chart"
-              size={14}
-              color={viewMode === 'analytics' ? '#0A0A0C' : Colors.textSecondary}
-            />
-            <Text style={[styles.modeToggleText, viewMode === 'analytics' && styles.modeToggleTextActive]}>
-              Data &amp; Analytics
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {viewMode === 'analytics' ? (
-          <View style={styles.analyticsSection}>
-            {/* 1. Resolution & Status Graph */}
-            <View style={styles.analyticsCard}>
-              <View style={styles.analyticsHeaderRow}>
-                <Ionicons name="pie-chart" size={16} color={Colors.primary} />
-                <Text style={styles.analyticsCardTitle}>Status Overview</Text>
-              </View>
-
-              {/* Stacked Comparative Bar */}
-              <View style={styles.stackedBar}>
-                <View style={[styles.stackedSegment, { flex: Math.max(resolved, 0.05), backgroundColor: '#22C55E' }]} />
-                <View style={[styles.stackedSegment, { flex: Math.max(activePipeline, 0.05), backgroundColor: Colors.primary }]} />
-                <View style={[styles.stackedSegment, { flex: Math.max(rejected, 0.05), backgroundColor: '#71717A' }]} />
-              </View>
-
-              {/* Metric Bars */}
-              <View style={styles.metricBarsList}>
-                <View style={styles.metricBarRow}>
-                  <View style={styles.metricBarHeader}>
-                    <Text style={styles.metricBarLabel}>Solved / Resolved</Text>
-                    <Text style={[styles.metricBarVal, { color: '#22C55E' }]}>{resolved} ({solvedPct}%)</Text>
-                  </View>
-                  <View style={styles.barTrack}>
-                    <View style={[styles.barFill, { width: `${solvedPct}%`, backgroundColor: '#22C55E' }]} />
-                  </View>
-                </View>
-
-                <View style={styles.metricBarRow}>
-                  <View style={styles.metricBarHeader}>
-                    <Text style={styles.metricBarLabel}>Active Pipeline</Text>
-                    <Text style={[styles.metricBarVal, { color: Colors.primary }]}>{activePipeline} ({activePct}%)</Text>
-                  </View>
-                  <View style={styles.barTrack}>
-                    <View style={[styles.barFill, { width: `${activePct}%`, backgroundColor: Colors.primary }]} />
-                  </View>
-                </View>
-
-                <View style={styles.metricBarRow}>
-                  <View style={styles.metricBarHeader}>
-                    <Text style={styles.metricBarLabel}>Rejected</Text>
-                    <Text style={[styles.metricBarVal, { color: Colors.textSecondary }]}>{rejected} ({rejectedPct}%)</Text>
-                  </View>
-                  <View style={styles.barTrack}>
-                    <View style={[styles.barFill, { width: `${rejectedPct}%`, backgroundColor: '#71717A' }]} />
-                  </View>
-                </View>
-              </View>
-            </View>
-
-            {/* 2. Category Breakdown Graph */}
-            <View style={styles.analyticsCard}>
-              <View style={styles.analyticsHeaderRow}>
-                <Ionicons name="stats-chart" size={16} color={Colors.primary} />
-                <Text style={styles.analyticsCardTitle}>
-                  {isDean ? 'Campus Building Categories' : 'Hostel Issue Categories'}
-                </Text>
-              </View>
-
-              {categoryBreakdown.length > 0 ? (
-                <View style={styles.metricBarsList}>
-                  {categoryBreakdown.map((cat) => {
-                    const pct = Math.round((cat.count / totalSafe) * 100);
-                    return (
-                      <View key={cat.id} style={styles.metricBarRow}>
-                        <View style={styles.metricBarHeader}>
-                          <Text style={styles.metricBarLabel}>
-                            {cat.id.replace('_', ' ').toUpperCase()}
-                          </Text>
-                          <Text style={[styles.metricBarVal, { color: Colors.primary }]}>
-                            {cat.count} ({pct}%)
-                          </Text>
-                        </View>
-                        <View style={styles.barTrack}>
-                          <View style={[styles.barFill, { width: `${pct}%`, backgroundColor: Colors.primary }]} />
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              ) : (
-                <Text style={styles.emptyAnalyticsText}>No category data available yet.</Text>
-              )}
-            </View>
-
-            {/* 3. Severity & Urgency Distribution */}
-            <View style={styles.analyticsCard}>
-              <View style={styles.analyticsHeaderRow}>
-                <Ionicons name="alert-circle" size={16} color={Colors.primary} />
-                <Text style={styles.analyticsCardTitle}>Urgency / Severity Split</Text>
-              </View>
-
-              <View style={styles.severityGrid}>
-                <View style={[styles.severityBox, { borderColor: '#EF4444' }]}>
-                  <Text style={[styles.severityNum, { color: '#EF4444' }]}>{highCount}</Text>
-                  <Text style={styles.severityLbl}>High Urgency</Text>
-                </View>
-                <View style={[styles.severityBox, { borderColor: Colors.primary }]}>
-                  <Text style={[styles.severityNum, { color: Colors.primary }]}>{mediumCount}</Text>
-                  <Text style={styles.severityLbl}>Medium</Text>
-                </View>
-                <View style={[styles.severityBox, { borderColor: Colors.borderSubtle }]}>
-                  <Text style={[styles.severityNum, { color: Colors.textSecondary }]}>{lowCount}</Text>
-                  <Text style={styles.severityLbl}>Low</Text>
-                </View>
-              </View>
-            </View>
-
-            {/* 4. Warden Hostel Split (Boys vs Girls Hostel) */}
-            {isWarden && (
-              <View style={styles.analyticsCard}>
-                <View style={styles.analyticsHeaderRow}>
-                  <Ionicons name="bed" size={16} color={Colors.primary} />
-                  <Text style={styles.analyticsCardTitle}>Hostel Wing Distribution</Text>
-                </View>
-
-                <View style={styles.severityGrid}>
-                  <View style={[styles.severityBox, { borderColor: Colors.primary }]}>
-                    <Text style={[styles.severityNum, { color: Colors.primary }]}>{boysHostelCount}</Text>
-                    <Text style={styles.severityLbl}>Boys&apos; Hostel</Text>
-                  </View>
-                  <View style={[styles.severityBox, { borderColor: Colors.primary }]}>
-                    <Text style={[styles.severityNum, { color: Colors.primary }]}>{girlsHostelCount}</Text>
-                    <Text style={styles.severityLbl}>Girls&apos; Hostel</Text>
-                  </View>
-                </View>
-              </View>
-            )}
-
-          </View>
-        ) : (
-          <>
-
-        {/* Sub-zone Selector for Warden (Boys vs Girls Hostel) */}
-        {isWarden && (
-          <View style={styles.subZoneRow}>
-            {[
-              { id: 'all', label: 'All Hostels', icon: 'apps' },
-              { id: 'boys_hostel', label: "Boys' Hostel", icon: 'man' },
-              { id: 'girls_hostel', label: "Girls' Hostel", icon: 'woman' },
-            ].map((zone) => {
-              const active = subZoneFilter === zone.id;
-              return (
-                <TouchableOpacity
-                  key={zone.id}
-                  style={[styles.zoneBtn, active && styles.zoneBtnActive]}
-                  onPress={() => setSubZoneFilter(zone.id)}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons
-                    name={zone.icon}
-                    size={12}
-                    color={active ? '#0A0A0C' : Colors.textSecondary}
-                  />
-                  <Text style={[styles.zoneBtnText, active && styles.zoneBtnTextActive]}>
-                    {zone.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        )}
-
         {/* Status Pipeline Filter Tabs */}
         <ScrollView
           horizontal
@@ -401,7 +169,7 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
           contentContainerStyle={styles.tabsScroll}
         >
           {[
-            { id: 'all', label: `All (${scopedComplaints.length})` },
+            { id: 'all', label: `All (${complaints.length})` },
             { id: 'submitted', label: `Submitted (${newSubmitted})` },
             { id: 'under_review', label: `Under Review (${underReview})` },
             { id: 'in_progress', label: `In Progress (${inProgress})` },
@@ -538,8 +306,6 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
             </View>
           )}
         </View>
-        </>
-        )}
 
         {/* Resolve Modal (Mandatory Photo Verification) */}
         {selectedActionTarget && actionType === 'resolve' && (
@@ -690,36 +456,6 @@ const styles = StyleSheet.create({
     width: 1,
     height: 22,
     backgroundColor: '#2A2A38',
-  },
-  subZoneRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
-  },
-  zoneBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#161620',
-    borderRadius: 10,
-    paddingVertical: 7,
-    borderWidth: 1,
-    borderColor: '#242434',
-    gap: 4,
-  },
-  zoneBtnActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  zoneBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  zoneBtnTextActive: {
-    color: '#0A0A0C',
-    fontWeight: '900',
   },
   tabsScroll: {
     gap: 6,
@@ -937,126 +673,5 @@ const styles = StyleSheet.create({
   mStatusBtnText: {
     fontSize: 11,
     fontWeight: '800',
-  },
-  modeToggleRow: {
-    flexDirection: 'row',
-    backgroundColor: '#14141A',
-    borderRadius: 10,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: '#22222C',
-    marginBottom: 14,
-    gap: 4,
-  },
-  modeToggleBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 8,
-    borderRadius: 8,
-    gap: 6,
-  },
-  modeToggleBtnActive: {
-    backgroundColor: Colors.primary,
-  },
-  modeToggleText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  modeToggleTextActive: {
-    color: '#0A0A0C',
-    fontWeight: '900',
-  },
-  analyticsSection: {
-    gap: 12,
-  },
-  analyticsCard: {
-    backgroundColor: Colors.bgCard,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.borderSubtle,
-    padding: 14,
-  },
-  analyticsHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 12,
-  },
-  analyticsCardTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-  },
-  stackedBar: {
-    flexDirection: 'row',
-    height: 10,
-    borderRadius: 5,
-    overflow: 'hidden',
-    backgroundColor: '#1E1E26',
-    marginBottom: 14,
-  },
-  stackedSegment: {
-    height: '100%',
-  },
-  metricBarsList: {
-    gap: 10,
-  },
-  metricBarRow: {
-    gap: 4,
-  },
-  metricBarHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  metricBarLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  metricBarVal: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  barTrack: {
-    height: 6,
-    backgroundColor: '#181820',
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  barFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  emptyAnalyticsText: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    textAlign: 'center',
-    paddingVertical: 12,
-  },
-  severityGrid: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  severityBox: {
-    flex: 1,
-    backgroundColor: '#16161E',
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  severityNum: {
-    fontSize: 18,
-    fontWeight: '900',
-  },
-  severityLbl: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: Colors.textMuted,
-    marginTop: 2,
   },
 });

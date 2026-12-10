@@ -83,14 +83,20 @@ export const OfflineDraftsProvider = ({ children }) => {
     const generation = ++loadGeneration.current;
     const targetUserId = String(userId);
     const savedDraft = await saveOfflineDraft(targetUserId, input);
-    const updatedDrafts = await loadOfflineDrafts(targetUserId);
+    const currentDrafts = draftsOwnerId === targetUserId
+      ? draftsRef.current
+      : await loadOfflineDrafts(targetUserId);
+    const updatedDrafts = [
+      savedDraft,
+      ...currentDrafts.filter((draft) => draft.id !== savedDraft.id),
+    ];
     if (generation !== loadGeneration.current) return savedDraft;
     draftsRef.current = updatedDrafts;
     setDrafts(updatedDrafts);
     setDraftsOwnerId(targetUserId);
     setError('');
     return savedDraft;
-  }, [user?.role, userId]);
+  }, [draftsOwnerId, user?.role, userId]);
 
   const deleteDraft = useCallback(async (draftId) => {
     if (user?.role !== 'student' || !userId) {

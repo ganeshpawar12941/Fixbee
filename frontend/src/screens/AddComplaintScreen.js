@@ -80,6 +80,7 @@ export default function AddComplaintScreen({
   const [draftId, setDraftId] = useState(draftToEdit?.id || null);
   const submissionInProgress = useRef(false);
   const imageUriRef = useRef(imageUri);
+  const validatedLocationRef = useRef(null);
   const draftIdRef = useRef(draftId);
   const wasOfflineRef = useRef(Boolean(draftToEdit?.wasOffline));
   const latestDraftRef = useRef(null);
@@ -108,6 +109,7 @@ export default function AddComplaintScreen({
     setQuickPrompt(draftToEdit?.quickPrompt || '');
     setImageValidationToken(null);
     setImageValidationExpiresAt(null);
+    validatedLocationRef.current = null;
     submittedDraftRef.current = false;
   }, [complaintToEdit, draftToEdit]);
 
@@ -197,6 +199,7 @@ export default function AddComplaintScreen({
     const timeout = setTimeout(() => {
       setImageValidationToken(null);
       setImageValidationExpiresAt(null);
+      validatedLocationRef.current = null;
     }, Math.max(0, imageValidationExpiresAt - Date.now()));
     return () => clearTimeout(timeout);
   }, [imageValidationToken, imageValidationExpiresAt]);
@@ -247,10 +250,13 @@ export default function AddComplaintScreen({
     });
     const { latitude, longitude, accuracy } = currentLocation.coords;
 
-    if (accuracy === null || accuracy === undefined || accuracy > 50) {
-      throw new Error(
-        'GPS accuracy is too low. Please move to an open area and try again.'
-      );
+    if (
+      accuracy === null ||
+      accuracy === undefined ||
+      !Number.isFinite(accuracy) ||
+      accuracy < 0
+    ) {
+      throw new Error('Unable to determine GPS accuracy. Please check location settings and try again.');
     }
 
     if (!isInsideCampus(latitude, longitude)) {
@@ -305,6 +311,7 @@ export default function AddComplaintScreen({
         setImageUri(nextImage.imageUri);
         setImageValidationToken(null);
         setImageValidationExpiresAt(null);
+        validatedLocationRef.current = null;
 
         setSubmissionNotice(null);
       }
@@ -340,6 +347,7 @@ export default function AddComplaintScreen({
 
       setImageValidationToken(null);
       setImageValidationExpiresAt(null);
+      validatedLocationRef.current = null;
 
       let location;
       if (!isEditing) {
@@ -397,6 +405,7 @@ export default function AddComplaintScreen({
 
       setImageValidationToken(result.data.validationToken);
       setImageValidationExpiresAt(Date.now() + 14 * 60 * 1000);
+      validatedLocationRef.current = location;
 
       showAlert(
         'AI Generated',
@@ -406,6 +415,7 @@ export default function AddComplaintScreen({
     } catch (err) {
       setImageValidationToken(null);
       setImageValidationExpiresAt(null);
+      validatedLocationRef.current = null;
 
       if (!err.status && (err.name === 'TypeError' || err.code === 'REQUEST_TIMEOUT')) {
         wasOfflineRef.current = true;
@@ -529,7 +539,11 @@ export default function AddComplaintScreen({
           wasOffline: offlineDraft,
         });
 
-        const location = await getFreshCampusLocation();
+        const previouslyValidatedLocation = validatedLocationRef.current;
+        const location = previouslyValidatedLocation
+          && Date.now() - previouslyValidatedLocation.locationCapturedAt <= 90_000
+          ? previouslyValidatedLocation
+          : await getFreshCampusLocation();
         if (imageUriRef.current !== imageUri) {
           throw new Error('The photo changed. Generate the report again before submitting.');
         }
@@ -585,6 +599,7 @@ export default function AddComplaintScreen({
       if (!isEditing && err.status === 422) {
         setImageValidationToken(null);
         setImageValidationExpiresAt(null);
+        validatedLocationRef.current = null;
       }
 
       if (

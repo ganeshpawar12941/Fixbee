@@ -1,6 +1,7 @@
 import Complaint from "../models/complaint.model.js";
 import ApiError from "../utils/ApiError.js";
 import User from "../models/user.model.js";
+import { getManagementComplaintFilter } from "../utils/managementJurisdiction.js";
 
 
 const MAX_MONTHLY_COMPLAINTS = 10;
@@ -132,24 +133,10 @@ const getManagementDashboard = async (user) => {
         );
     }
 
-    // Base filter
     const filter = {
+        ...getManagementComplaintFilter(user),
         isDeleted: false,
     };
-
-    // Warden can only see complaints assigned to them
-    if (user.role === "warden") {
-        filter.assignedManagement = user.id;
-    }
-
-    // Infrastructure dean can only see assigned campus complaints
-    if (user.role === "infrastructure_dean") {
-        filter.assignedManagement = user.id;
-        filter.locationType = "campus";
-    }
-
-    // Admin can see all complaints
-    // No additional filter required for admin
 
     // Fetch dashboard information
     const [
@@ -207,7 +194,7 @@ const getManagementDashboard = async (user) => {
             .limit(5),
 
         // Category breakdown
-        Complaint.aggregate([
+        user.role === "admin" ? Complaint.aggregate([
             {
                 $match: filter,
             },
@@ -222,10 +209,10 @@ const getManagementDashboard = async (user) => {
                     count: -1,
                 },
             },
-        ]),
+        ]) : Promise.resolve([]),
 
         // Severity breakdown
-        Complaint.aggregate([
+        user.role === "admin" ? Complaint.aggregate([
             {
                 $match: filter,
             },
@@ -240,7 +227,7 @@ const getManagementDashboard = async (user) => {
                     count: -1,
                 },
             },
-        ]),
+        ]) : Promise.resolve([]),
     ]);
 
     return {

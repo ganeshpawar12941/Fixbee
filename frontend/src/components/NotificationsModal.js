@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -24,6 +24,7 @@ export default function NotificationsModal({
   const {
     notifications,
     unreadNotificationsCount,
+    refreshNotifications,
     markNotificationRead,
     markAllNotificationsRead,
     getComplaintDetails,
@@ -33,6 +34,17 @@ export default function NotificationsModal({
     value && typeof value === 'object' ? value._id || value.id : value
   );
 
+  useEffect(() => {
+    if (!visible) return undefined;
+    let active = true;
+    refreshNotifications().catch((error) => {
+      if (active) showAlert('Unable to refresh notifications', error.message || 'Please try again.');
+    });
+    return () => {
+      active = false;
+    };
+  }, [refreshNotifications, showAlert, visible]);
+
   const getNotifIcon = (type) => {
     switch (type) {
       case 'complaint_status_updated':
@@ -41,6 +53,8 @@ export default function NotificationsModal({
         return { name: 'checkmark-circle', color: '#22C55E' };
       case 'complaint_rejected':
         return { name: 'close-circle', color: '#EF4444' };
+      case 'additional_info_requested':
+        return { name: 'information-circle', color: Colors.primary };
       case 'account_role_changed':
         return { name: 'person-circle', color: Colors.primary };
       case 'connectivity_restored':

@@ -40,10 +40,11 @@ export default function ComplaintDetailModal({
   const isSameUser = (value) => (
     Boolean(currentUserId && getId(value) && String(getId(value)) === String(currentUserId))
   );
-  const canLoadDetails = user?.role === 'admin'
-    || (user?.role === 'student' && isSameUser(complaint?.student))
-    || (['warden', 'infrastructure_dean'].includes(user?.role)
-      && isSameUser(complaint?.assignedManagement));
+  const canManageByJurisdiction = user?.role === 'admin'
+    || (user?.role === 'infrastructure_dean' && complaint?.locationType === 'campus')
+    || (user?.role === 'warden' && user?.wardenType === complaint?.locationType);
+  const canLoadDetails = canManageByJurisdiction
+    || (user?.role === 'student' && isSameUser(complaint?.student));
 
   useEffect(() => {
     if (!visible || !complaintId || !canLoadDetails) return undefined;
@@ -84,9 +85,11 @@ export default function ComplaintDetailModal({
 
   const categoryLabel = (currentComplaint.category || 'General').replace('_', ' ').toUpperCase();
   const isStudentOwner = user?.role === 'student' && isSameUser(currentComplaint.student);
-  const isAssignedManager = ['warden', 'infrastructure_dean'].includes(user?.role) &&
-    isSameUser(currentComplaint.assignedManagement);
-  const canAddInformation = isStudentOwner || isAssignedManager;
+  const canManageCurrentComplaint = user?.role === 'admin'
+    || (user?.role === 'infrastructure_dean' && currentComplaint.locationType === 'campus')
+    || (user?.role === 'warden' && user?.wardenType === currentComplaint.locationType);
+  const canAddInformation = currentComplaint.status !== 'resolved'
+    && (isStudentOwner || canManageCurrentComplaint);
   const additionalInfo = currentComplaint.additionalInfo || [];
 
   const submitAdditionalInfo = async () => {
@@ -272,7 +275,7 @@ export default function ComplaintDetailModal({
                 <Text style={styles.sectionTitle}>Additional Information</Text>
               </View>
               <Text style={styles.additionalInfoHint}>
-                Official updates shared by the reporting student and assigned management.
+                Official updates shared by the reporting student and management.
               </Text>
               {additionalInfo.length > 0 ? additionalInfo.map((entry, index) => (
                 <View key={entry._id || `${entry.createdAt}-${index}`} style={styles.additionalInfoCard}>

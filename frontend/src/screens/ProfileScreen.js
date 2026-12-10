@@ -30,10 +30,18 @@ export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaint
     ]);
   };
 
-  const getRoleBadge = (role) => {
-    switch (role) {
+  const getRoleBadge = (profile) => {
+    switch (profile?.role) {
       case 'warden':
-        return { label: 'Hostel Warden', color: Colors.primary, bg: 'rgba(255, 193, 7, 0.12)' };
+        return {
+          label: profile.wardenType === 'boys_hostel'
+            ? "Boys' Hostel Warden"
+            : profile.wardenType === 'girls_hostel'
+            ? "Girls' Hostel Warden"
+            : 'Hostel Warden',
+          color: Colors.primary,
+          bg: 'rgba(255, 193, 7, 0.12)',
+        };
       case 'infrastructure_dean':
         return { label: 'Dean Infrastructure', color: Colors.primary, bg: 'rgba(255, 193, 7, 0.12)' };
       case 'admin':
@@ -43,7 +51,7 @@ export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaint
     }
   };
 
-  const badge = getRoleBadge(user?.role);
+  const badge = getRoleBadge(user);
 
   return (
     <ScrollView style={styles.screenContainer} contentContainerStyle={styles.scrollContent}>

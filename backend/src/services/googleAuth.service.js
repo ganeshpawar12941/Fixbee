@@ -89,6 +89,7 @@ async function authenticateWithGoogle(idToken) {
         email: user.email,
         profilePicture: user.profilePicture,
         role: user.role,
+        wardenType: user.wardenType || null,
     };
 }
 

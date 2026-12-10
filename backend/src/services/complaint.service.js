@@ -9,6 +9,10 @@ import {
 import { createNotificationSafely } from "./notification.service.js";
 import { sendEmailSafely } from "./email.service.js";
 import { isInsideCampus } from "../utils/campusGeofence.js";
+import {
+    canManageComplaint,
+    getManagementComplaintFilter,
+} from "../utils/managementJurisdiction.js";
 
 const MANAGEMENT_ROLES = [
     "warden",
@@ -48,13 +52,6 @@ export const validateComplaintCoordinates = (data, { requireFresh = false } = {}
         accuracy < 0
     ) {
         throw new ApiError(400, "Invalid GPS coordinates or accuracy");
-    }
-
-    if (accuracy > 50) {
-        throw new ApiError(
-            422,
-            "GPS accuracy is too low. Please try again in an open area."
-        );
     }
 
     if (!isInsideCampus(latitude, longitude)) {
@@ -97,6 +94,60 @@ const sendUserEmailInBackground = (userId, createEmail, action) => {
         });
 };
 
+const escapeEmailHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+}[character]));
+
+const notifyManagementForComplaint = async (
+    complaint,
+    title,
+    message,
+    type = "complaint_submitted"
+) => {
+    const managerFilter = complaint.locationType === "campus"
+        ? { role: "infrastructure_dean" }
+        : { role: "warden", wardenType: complaint.locationType };
+    const managers = await User.find({
+        ...managerFilter,
+        isActive: true,
+    }).select("_id email name");
+
+    if (managers.length === 0) {
+        console.error(
+            `No active management recipients found for complaint ${complaint._id}`
+        );
+        return;
+    }
+
+    await Promise.all(managers.map(async (manager) => {
+        await createNotificationSafely({
+            recipient: manager._id,
+            title,
+            message,
+            type,
+            relatedComplaint: complaint._id,
+        });
+
+        if (type === "complaint_submitted") {
+            sendUserEmailInBackground(manager._id, (recipient) => ({
+                to: recipient.email,
+                subject: `Fixbee - ${title}`,
+                html: `
+                    <h2>${escapeEmailHtml(title)}</h2>
+                    <p>Hello ${escapeEmailHtml(manager.name)},</p>
+                    <p>${escapeEmailHtml(message)}</p>
+                    <p><strong>Complaint:</strong> ${escapeEmailHtml(complaint.title)}</p>
+                    <p>Please log in to Fixbee to review the complaint.</p>
+                `,
+            }), "management complaint notification");
+        }
+    }));
+};
+
 
 // Check monthly complaint submission limit
 export const ensureMonthlyComplaintLimit = async (userId) => {
@@ -137,29 +188,6 @@ export const ensureMonthlyComplaintLimit = async (userId) => {
         });
 
 
-        const student = await User.findById(userId);
-        if (student) {
-            await sendEmailSafely({
-                to: student.email,
-                subject: "Fixbee - Monthly Complaint Limit Reached",
-                html: `
-            <h2>Monthly Complaint Limit Reached</h2>
-
-            <p>Hello ${student.name},</p>
-
-            <p>You have reached the maximum limit of 10 complaints for this month.</p>
-
-            <p>You can submit new complaints from:</p>
-
-            <h3>${nextMonthStart.toLocaleDateString("en-IN")}</h3>
-
-            <p>Until then, you can continue tracking your existing complaints and responding to additional information requests.</p>
-
-            <br/>
-            <p>Regards,<br/>Fixbee Team</p>
-        `,
-            });
-        }
         throw new ApiError(
             403,
             "You have reached the maximum limit of 10 complaints this month. You can submit new complaints next month."
@@ -234,22 +262,6 @@ export const recordInvalidImageStrike = async (userId) => {
             type: "complaint_blocked",
         });
 
-        // Send block email
-        await sendEmailSafely({
-            to: user.email,
-            subject: "Fixbee - Complaint Submission Blocked",
-            html: `
-                <h2>Complaint Submission Blocked</h2>
-                <p>Hello ${user.name},</p>
-                <p>You have submitted 10 invalid images on Fixbee.</p>
-                <p>Your complaint submissions have been blocked for 7 days.</p>
-                <p><strong>Block expires:</strong> ${blockedUntil.toLocaleString("en-IN")}</p>
-                <p>Please ensure your future uploads clearly show campus maintenance or cleanliness issues.</p>
-                <br/>
-                <p>Regards,<br/>Fixbee Team</p>
-            `,
-        });
-
         return {
             strikes,
             blocked: true,
@@ -293,9 +305,6 @@ export const recordInvalidImageStrike = async (userId) => {
 const canAccessComplaint = (complaint, user) => {
     const studentId = complaint.student?._id?.toString()
         || complaint.student?.toString();
-    const assignedManagementId = complaint.assignedManagement?._id?.toString()
-        || complaint.assignedManagement?.toString();
-
     // Student can access only their own complaints
     if (
         user.role === "student" &&
@@ -304,26 +313,8 @@ const canAccessComplaint = (complaint, user) => {
         return true;
     }
 
-    // Admin can access all complaints
-    if (user.role === "admin") {
-        return true;
-    }
-
-    // Warden can access only complaints assigned to them
-    if (
-        user.role === "warden" &&
-        assignedManagementId === user.id
-    ) {
-        return true;
-    }
-
-    // Infrastructure dean can access only their assigned campus complaints
-    if (
-        user.role === "infrastructure_dean" &&
-        assignedManagementId === user.id &&
-        complaint.locationType === "campus"
-    ) {
-        return true;
+    if (MANAGEMENT_ROLES.includes(user.role)) {
+        return canManageComplaint(complaint, user);
     }
 
     return false;
@@ -485,7 +476,7 @@ const createComplaint = async (data, file, user) => {
             return existing;
         }
 
-        // 9. Save in-app notifications
+        // Persist in-app notifications before confirming complaint submission.
         await Promise.all([
             createNotificationSafely({
                 recipient: user.id,
@@ -494,59 +485,14 @@ const createComplaint = async (data, file, user) => {
                 type: "complaint_submitted",
                 relatedComplaint: complaint._id,
             }),
-            createNotificationSafely({
-                recipient: assignedManagement._id,
-                title: "New Complaint Assigned",
-                message: `A new ${complaint.category} complaint "${complaint.title}" has been assigned to you.`,
-                type: "complaint_submitted",
-                relatedComplaint: complaint._id,
-            }),
-        ]);
-
-        if (data.source !== "offline_draft") {
-            // Preserve email notifications for the existing online submission flow.
-            void sendEmailSafely({
-                to: user.email,
-                subject: "Fixbee - Complaint Submitted Successfully",
-                html: `
-                <h2>Complaint Submitted Successfully!</h2>
-                <p>Hello ${user.name},</p>
-                <p>Your complaint has been successfully submitted on Fixbee.</p>
-
-                <h3>Complaint Details</h3>
-                <p><strong>Title:</strong> ${complaint.title}</p>
-                <p><strong>Category:</strong> ${complaint.category}</p>
-                <p><strong>Severity:</strong> ${complaint.severity}</p>
-                <p><strong>Status:</strong> ${complaint.status}</p>
-
-                <p>You will receive updates when management reviews your complaint.</p>
-                <br/>
-                <p>Regards,<br/>Fixbee Team</p>
-            `,
-            });
-
-            // Send management email for the existing online submission flow.
-            void sendEmailSafely({
-                to: assignedManagement.email,
-                subject: "Fixbee - New Complaint Assigned",
-                html: `
-                <h2>New Complaint Assigned</h2>
-                <p>Hello ${assignedManagement.name},</p>
-                <p>A new campus maintenance or cleanliness complaint has been assigned to you.</p>
-
-                <h3>Complaint Details</h3>
-                <p><strong>Title:</strong> ${complaint.title}</p>
-                <p><strong>Description:</strong> ${complaint.description}</p>
-                <p><strong>Category:</strong> ${complaint.category}</p>
-                <p><strong>Severity:</strong> ${complaint.severity}</p>
-                <p><strong>Location:</strong> ${complaint.locationType}</p>
-
-                <p>Please log in to Fixbee to review this complaint.</p>
-                <br/>
-                <p>Regards,<br/>Fixbee Team</p>
-            `,
-            });
-        }
+            notifyManagementForComplaint(
+                complaint,
+                "New Complaint Assigned",
+                `A new ${complaint.category} complaint "${complaint.title}" has been submitted for your jurisdiction.`
+            ),
+        ]).catch((error) => {
+            console.error("Failed to dispatch complaint notifications:", error.message);
+        });
 
         return complaint;
 
@@ -605,6 +551,7 @@ export const getPublicComplaintFeed = async (
 
     const filterQuery = {
         isDeleted: false,
+        status: { $ne: "resolved" },
     };
 
     if (filters.category) {
@@ -620,7 +567,7 @@ export const getPublicComplaintFeed = async (
     }
 
     if (filters.status) {
-        filterQuery.status = filters.status;
+        filterQuery.$and = [{ status: filters.status }];
     }
 
     if (filters.search) {
@@ -702,7 +649,7 @@ export const toggleComplaintLike = async (complaintId, user) => {
     // Keep the count synchronized
     complaint.likesCount = complaint.likedBy.length;
 
-    await complaint.save();
+    await complaint.save({ validateModifiedOnly: true });
 
     return {
         isLiked: !alreadyLiked,
@@ -747,7 +694,7 @@ export const updateComplaint = async (complaintId, user, updateData) => {
         }
     });
 
-    await complaint.save();
+    await complaint.save({ validateModifiedOnly: true });
 
     return complaint;
 };
@@ -779,7 +726,7 @@ export const deleteComplaint = async (complaintId, user) => {
     complaint.isDeleted = true;
     complaint.deletedAt = new Date();
 
-    await complaint.save();
+    await complaint.save({ validateModifiedOnly: true });
 
     return {
         message: "Complaint deleted successfully",
@@ -840,24 +787,7 @@ const getManagementComplaints = async (
         );
     }
 
-    let filter = {};
-
-    // Wardens see only complaints assigned to them
-    if (user.role === "warden") {
-        filter = {
-            assignedManagement: user.id,
-        };
-    }
-
-    // Infrastructure dean sees only assigned campus complaints
-    else if (user.role === "infrastructure_dean") {
-        filter = {
-            assignedManagement: user.id,
-            locationType: "campus",
-        };
-    }
-
-    // Admin can see all complaints
+    const filter = getManagementComplaintFilter(user);
 
     const complaints = await Complaint.find({ ...filter, isDeleted: false })
         .populate("student", "name profilePicture")
@@ -915,13 +845,10 @@ const addAdditionalInfo = async (
         );
     }
 
-    if (
-        complaint.status === "resolved" ||
-        complaint.status === "rejected"
-    ) {
+    if (complaint.status === "resolved") {
         throw new ApiError(
             400,
-            "You cannot add information to a closed complaint"
+            "You cannot add information to a resolved complaint"
         );
     }
 
@@ -931,53 +858,31 @@ const addAdditionalInfo = async (
         senderRole: user.role,
     });
 
-    await complaint.save();
+    await complaint.save({ validateModifiedOnly: true });
 
-    // Notify the opposite party
-    let recipient;
-    let notificationTitle;
-
+    const notificationMessage = user.role === "student"
+        ? `The reporting student added information to "${complaint.title}".`
+        : `New information has been added to your complaint "${complaint.title}".`;
     if (user.role === "student") {
-        recipient = complaint.assignedManagement;
-        notificationTitle = "New Additional Information";
+        await notifyManagementForComplaint(
+            complaint,
+            "New Additional Information",
+            notificationMessage,
+            "additional_info_requested"
+        ).catch((error) => {
+            console.error(
+                "Additional information was saved, but management notifications failed:",
+                error.message
+            );
+        });
     } else {
-        recipient = complaint.student;
-        notificationTitle = "Additional Information Requested";
-    }
-
-    if (recipient) {
         await createNotificationSafely({
-            recipient,
-            title: notificationTitle,
-            message: `New information has been added to your complaint "${complaint.title}".`,
+            recipient: complaint.student,
+            title: "Additional Information Requested",
+            message: notificationMessage,
             type: "additional_info_requested",
             relatedComplaint: complaint._id,
         });
-    }
-
-    // Send email to the opposite party
-    if (recipient) {
-        sendUserEmailInBackground(recipient, (recipientUser) => ({
-            to: recipientUser.email,
-            subject: `Fixbee - ${notificationTitle}`,
-            html: `
-                <h2>${notificationTitle}</h2>
-
-                <p>Hello ${recipientUser.name},</p>
-
-                <p>New additional information has been added to a complaint.</p>
-
-                <h3>Complaint Details</h3>
-
-                <p><strong>Title:</strong> ${complaint.title}</p>
-                <p><strong>Current Status:</strong> ${complaint.status}</p>
-
-                <p>Please log in to Fixbee to view the additional information and respond if required.</p>
-
-                <br/>
-                <p>Regards,<br/>Fixbee Team</p>
-            `,
-        }), "additional information");
     }
 
     return complaint;
@@ -1020,16 +925,11 @@ export const updateComplaintStatus = async (complaintId, newStatus, user) => {
     }
 
     // 4. Check whether this management user can access the complaint
-    if (user.role === "warden") {
-        if (
-            !complaint.assignedManagement ||
-            complaint.assignedManagement.toString() !== user.id
-        ) {
-            throw new ApiError(
-                403,
-                "You can only update complaints assigned to you"
-            );
-        }
+    if (!canManageComplaint(complaint, user)) {
+        throw new ApiError(
+            403,
+            "You can only update complaints in your jurisdiction"
+        );
     }
 
     // 5. Define valid status transitions
@@ -1067,7 +967,7 @@ export const updateComplaintStatus = async (complaintId, newStatus, user) => {
         complaint.resolvedAt = new Date();
     }
 
-    await complaint.save();
+    await complaint.save({ validateModifiedOnly: true });
 
     // 8. Prepare notification message
     const formattedStatus = newStatus
@@ -1094,30 +994,6 @@ export const updateComplaintStatus = async (complaintId, newStatus, user) => {
         relatedComplaint: complaint._id,
     });
 
-
-    // 10. Send status update email to student
-    sendUserEmailInBackground(complaint.student, (student) => ({
-        to: student.email,
-        subject: `Fixbee - Complaint ${formattedStatus}`,
-        html: `
-            <h2>Complaint Status Updated</h2>
-
-            <p>Hello ${student.name},</p>
-
-            <p>The status of your complaint has been updated.</p>
-
-            <h3>Complaint Details</h3>
-
-            <p><strong>Title:</strong> ${complaint.title}</p>
-            <p><strong>Category:</strong> ${complaint.category}</p>
-            <p><strong>New Status:</strong> ${formattedStatus}</p>
-
-            <p>Please log in to Fixbee to view your complaint details.</p>
-
-            <br/>
-            <p>Regards,<br/>Fixbee Team</p>
-        `,
-    }), "complaint status");
 
     return complaint;
 };
@@ -1152,28 +1028,11 @@ export const resolveComplaint = async (
         );
     }
 
-    if (
-        user.role === "warden" &&
-        complaint.assignedManagement?.toString() !== user.id
-    ) {
+    if (!canManageComplaint(complaint, user)) {
         await fs.unlink(file.path).catch(() => { });
         throw new ApiError(
             403,
-            "You can only resolve complaints assigned to you"
-        );
-    }
-
-    if (
-        user.role === "infrastructure_dean" &&
-        (
-            complaint.assignedManagement?.toString() !== user.id ||
-            complaint.locationType !== "campus"
-        )
-    ) {
-        await fs.unlink(file.path).catch(() => { });
-        throw new ApiError(
-            403,
-            "You can only resolve assigned campus complaints"
+            "You can only resolve complaints in your jurisdiction"
         );
     }
 
@@ -1208,7 +1067,7 @@ export const resolveComplaint = async (
             changedAt: new Date(),
         });
 
-        await complaint.save();
+        await complaint.save({ validateModifiedOnly: true });
 
         await createNotificationSafely({
             recipient: complaint.student,
@@ -1217,38 +1076,6 @@ export const resolveComplaint = async (
             type: "complaint_resolved",
             relatedComplaint: complaint._id,
         });
-
-        // Send resolution email to student
-        sendUserEmailInBackground(complaint.student, (student) => ({
-            to: student.email,
-            subject: "Fixbee - Your Complaint Has Been Resolved",
-            html: `
-            <h2>Your Complaint Has Been Resolved!</h2>
-
-            <p>Hello ${student.name},</p>
-
-            <p>Good news! Your complaint has been resolved successfully.</p>
-
-            <h3>Complaint Details</h3>
-
-            <p><strong>Title:</strong> ${complaint.title}</p>
-            <p><strong>Category:</strong> ${complaint.category}</p>
-            <p><strong>Status:</strong> Resolved</p>
-
-            <h3>Resolution Photo</h3>
-
-            <p>Management has uploaded a photo showing the completed resolution.</p>
-
-            <p>
-                <a href="${complaint.resolutionPhoto}">
-                    View Resolution Photo
-                </a>
-            </p>
-
-            <br/>
-            <p>Regards,<br/>Fixbee Team</p>
-        `,
-        }), "complaint resolution");
 
         return complaint;
     } finally {

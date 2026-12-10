@@ -92,6 +92,14 @@ export const ConnectivityProvider = ({ children }) => {
       });
       setError('');
     } catch (notificationError) {
+      if (notificationError.code === 'REQUEST_TIMEOUT') {
+        setError('Connectivity notification timed out. It will retry when connectivity changes.');
+        console.warn(
+          'Connectivity-restored notification timed out; the pending event will be retried.'
+        );
+        return;
+      }
+
       setError(notificationError.message || 'Could not notify about restored connectivity.');
       console.error('Failed to send the connectivity-restored notification.', notificationError);
     }
