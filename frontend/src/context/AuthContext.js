@@ -24,17 +24,12 @@ export const AuthProvider = ({ children }) => {
 
     try {
       const storedValues = await AsyncStorage.multiGet([
-        '@fixbee_intro_seen',
         '@fixbee_user',
         '@fixbee_token',
       ]);
-      const storedIntro = storedValues[0][1];
-      if (storedIntro === 'true') {
-        setHasSeenIntro(true);
-      }
 
-      const storedUser = storedValues[1][1];
-      restoredToken = storedValues[2][1];
+      const storedUser = storedValues[0][1];
+      restoredToken = storedValues[1][1];
 
       if (storedUser && isSignedAccessToken(restoredToken)) {
         restoredUser = JSON.parse(storedUser);
@@ -115,12 +110,10 @@ export const AuthProvider = ({ children }) => {
 
   const completeIntro = async () => {
     setHasSeenIntro(true);
-    await AsyncStorage.setItem('@fixbee_intro_seen', 'true');
   };
 
   const resetIntro = async () => {
     setHasSeenIntro(false);
-    await AsyncStorage.removeItem('@fixbee_intro_seen');
   };
 
   const signInWithGoogle = async (idToken) => {
