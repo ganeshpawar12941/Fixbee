@@ -13,7 +13,11 @@ import {
   Modal,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  SafeAreaView as ContextSafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ComplaintsProvider, useComplaints } from './src/context/ComplaintsContext';
@@ -129,8 +133,9 @@ function MainApp() {
       setShowIntroModal(false);
       return true;
     }
-    if (currentTab === 'home') {
-      return false;
+    if (currentTab === 'center' && isAdmin && adminManagementScope) {
+      setAdminManagementScope(null);
+      return true;
     }
     if (navigationHistory.length > 0) {
       const previousTab = navigationHistory[navigationHistory.length - 1];
@@ -144,10 +149,7 @@ function MainApp() {
       }
       return true;
     }
-    setComplaintToEdit(null);
-    setDraftToEdit(null);
-    setCurrentTab('home');
-    return true;
+    return false;
   };
 
   useEffect(() => {
@@ -162,6 +164,8 @@ function MainApp() {
     complaintToEdit,
     returnToMyComplaints,
     currentTab,
+    isAdmin,
+    adminManagementScope,
   ]);
 
   // Reset modal if role changes away from student
@@ -456,7 +460,7 @@ function MainApp() {
 
         {adminUtilityMode && (
           <Modal visible={!!adminUtilityMode} animationType="slide" onRequestClose={() => setAdminUtilityMode(null)}>
-            <SafeAreaView style={styles.safeArea}>
+            <ContextSafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
               <AdminUtilityScreen
                 mode={adminUtilityMode}
                 onClose={() => setAdminUtilityMode(null)}
@@ -465,7 +469,7 @@ function MainApp() {
                   setActiveComplaintDetail(complaint);
                 }}
               />
-            </SafeAreaView>
+            </ContextSafeAreaView>
           </Modal>
         )}
 

@@ -638,7 +638,7 @@ const styles = StyleSheet.create({
   },
   analyticsTitle: {
     color: Colors.textPrimary,
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '900',
   },
   analyticsSection: {
