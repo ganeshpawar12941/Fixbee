@@ -64,6 +64,8 @@ export const ComplaintsProvider = ({ children }) => {
   const [studentDashboard, setStudentDashboard] = useState(null);
   const [managementDashboard, setManagementDashboard] = useState(null);
   const [adminAnalytics, setAdminAnalytics] = useState(null);
+  const [isLoadingFeed, setIsLoadingFeed] = useState(false);
+  const [isLoadingComplaints, setIsLoadingComplaints] = useState(false);
 
   const [sortBy, setSortBy] = useState('most_liked');
   const [activeCategory, setActiveCategory] = useState('all');
@@ -87,21 +89,26 @@ export const ComplaintsProvider = ({ children }) => {
   const loadFeed = async (params = feedParams) => {
     if (!user) return;
     const requestId = ++feedRequestId.current;
-    const { rows } = await fetchAllPages('/complaints/feed', params);
-    if (requestId === feedRequestId.current) {
-      setFeedItems((current) => {
-        const existingDetails = new Map(current.map((item) => [String(getId(item)), item]));
-        return rows.map((row) => {
-          const previous = existingDetails.get(String(getId(row)));
-          return withCurrentStudent({
-            ...(previous || {}),
-            ...row,
-            student: row.student || previous?.student,
-            additionalInfo: row.additionalInfo || previous?.additionalInfo,
-            statusHistory: row.statusHistory || previous?.statusHistory,
-          }, user);
+    setIsLoadingFeed(true);
+    try {
+      const { rows } = await fetchAllPages('/complaints/feed', params);
+      if (requestId === feedRequestId.current) {
+        setFeedItems((current) => {
+          const existingDetails = new Map(current.map((item) => [String(getId(item)), item]));
+          return rows.map((row) => {
+            const previous = existingDetails.get(String(getId(row)));
+            return withCurrentStudent({
+              ...(previous || {}),
+              ...row,
+              student: row.student || previous?.student,
+              additionalInfo: row.additionalInfo || previous?.additionalInfo,
+              statusHistory: row.statusHistory || previous?.statusHistory,
+            }, user);
+          });
         });
-      });
+      }
+    } finally {
+      if (requestId === feedRequestId.current) setIsLoadingFeed(false);
     }
   };
 
@@ -117,12 +124,18 @@ export const ComplaintsProvider = ({ children }) => {
       setStudentDashboard(null);
       setManagementDashboard(null);
       setAdminAnalytics(null);
+      setIsLoadingComplaints(false);
       return;
     }
 
     const role = user.role;
     const tasks = [];
-    const addTask = (label, request, apply) => {
+    let pendingComplaintTasks = 0;
+    const addTask = (label, request, apply, tracksComplaintLoading = false) => {
+      if (tracksComplaintLoading) {
+        pendingComplaintTasks += 1;
+        setIsLoadingComplaints(true);
+      }
       tasks.push(
         request
           .then((result) => {
@@ -130,6 +143,12 @@ export const ComplaintsProvider = ({ children }) => {
           })
           .catch((error) => {
             console.error(`Failed to load ${label}.`, error);
+          })
+          .finally(() => {
+            if (tracksComplaintLoading && canApplyResult()) {
+              pendingComplaintTasks -= 1;
+              if (pendingComplaintTasks === 0) setIsLoadingComplaints(false);
+            }
           })
       );
     };
@@ -147,10 +166,10 @@ export const ComplaintsProvider = ({ children }) => {
             }, user);
           });
         });
-      });
+      }, true);
       addTask('liked complaints', fetchAllPages('/liked-complaints'), ({ rows }) => {
         setLikedComplaints(rows.map((item) => withCurrentStudent({ ...item, isLiked: true }, user)));
-      });
+      }, true);
       addTask(
         'student dashboard',
         apiService.get('/dashboard/student'),
@@ -169,7 +188,7 @@ export const ComplaintsProvider = ({ children }) => {
             }, user);
           });
         });
-      });
+      }, true);
       addTask(
         'management dashboard',
         apiService.get('/dashboard/management'),
@@ -237,6 +256,8 @@ export const ComplaintsProvider = ({ children }) => {
     if (!user) {
       feedRequestId.current += 1;
       feedUserId.current = null;
+      setIsLoadingFeed(false);
+      setIsLoadingComplaints(false);
       setComplaints([]);
       setFeedItems([]);
       setNotifications([]);
@@ -554,6 +575,8 @@ const createComplaint = async (complaintData) => {
         complaints,
         likedComplaints,
         feedComplaints,
+        isLoadingFeed,
+        isLoadingComplaints,
         notifications,
         unreadNotificationsCount: notifications.filter((notification) => !notification.isRead).length,
         refreshLocalData,

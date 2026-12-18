@@ -11,6 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, StatusPills } from '../theme/colors';
 import { useComplaints } from '../context/ComplaintsContext';
+import ComplaintsLoadingState from '../components/ComplaintsLoadingState';
 
 const SCOPES = [
   { key: 'campus', label: 'Dean Infra Buildings', icon: 'business-outline' },
@@ -25,7 +26,7 @@ const TABS = [
 ];
 
 export default function AdminPanelScreen({ onSelectComplaint, managementScope = null, title = null, onNavigateScope, onBackToScopes }) {
-  const { complaints, refreshLocalData } = useComplaints();
+  const { complaints, refreshLocalData, isLoadingComplaints } = useComplaints();
   const [scope, setScope] = useState(managementScope || 'campus');
   const [status, setStatus] = useState('submitted');
   const [refreshing, setRefreshing] = useState(false);
@@ -115,10 +116,14 @@ export default function AdminPanelScreen({ onSelectComplaint, managementScope = 
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
       >
         {visible.length === 0 ? (
-          <View style={styles.empty}>
-            <Ionicons name="clipboard-outline" size={30} color={Colors.textMuted} />
-            <Text style={styles.emptyText}>No complaints in this scope and status.</Text>
-          </View>
+          isLoadingComplaints ? (
+            <ComplaintsLoadingState />
+          ) : (
+            <View style={styles.empty}>
+              <Ionicons name="clipboard-outline" size={30} color={Colors.textMuted} />
+              <Text style={styles.emptyText}>No complaints in this scope and status.</Text>
+            </View>
+          )
         ) : visible.map((complaint) => {
           const statusInfo = StatusPills[complaint.status] || StatusPills.submitted;
           return (

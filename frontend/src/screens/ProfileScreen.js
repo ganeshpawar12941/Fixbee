@@ -113,38 +113,39 @@ export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaint
         </View>
       </View>
 
-      {/* Complaint rules */}
-      <View style={styles.sectionContainer}>
-        <View style={styles.sectionHeaderRow}>
-          <Ionicons name="information-circle-outline" size={18} color={Colors.primary} />
-          <Text style={styles.sectionHeaderTitle}>Complaint Rules</Text>
-        </View>
-
-        <View style={styles.ruleCard}>
-          <View style={styles.ruleItem}>
-            <Ionicons name="calendar-outline" size={16} color={Colors.primary} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.ruleTitle}>Monthly Submission Cap</Text>
-              <Text style={styles.ruleDesc}>
-                {monthlyUsage
-                  ? `Students can submit up to ${monthlyUsage.limit} complaints each month. You have used ${monthlyUsage.submitted} of ${monthlyUsage.limit}.`
-                  : 'Monthly submission usage is loading.'}
-              </Text>
-            </View>
+      {isStudent && (
+        <View style={styles.sectionContainer}>
+          <View style={styles.sectionHeaderRow}>
+            <Ionicons name="information-circle-outline" size={18} color={Colors.primary} />
+            <Text style={styles.sectionHeaderTitle}>Complaint Rules</Text>
           </View>
-          {submissionStatus && (
-            <View style={[styles.ruleItem, { marginTop: 10 }]}>
-              <Ionicons name="image-outline" size={16} color={Colors.accentDanger} />
+
+          <View style={styles.ruleCard}>
+            <View style={styles.ruleItem}>
+              <Ionicons name="calendar-outline" size={16} color={Colors.primary} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.ruleTitle}>Remaining Image Strikes</Text>
+                <Text style={styles.ruleTitle}>Monthly Submission Cap</Text>
                 <Text style={styles.ruleDesc}>
-                  {submissionStatus.remainingImageStrikes} remaining; {submissionStatus.invalidImageStrikes || 0} invalid-image strike(s) recorded.
+                  {monthlyUsage
+                    ? `Students can submit up to ${monthlyUsage.limit} complaints each month. You have used ${monthlyUsage.submitted} of ${monthlyUsage.limit}.`
+                    : 'Monthly submission usage is loading.'}
                 </Text>
               </View>
             </View>
-          )}
+            {submissionStatus && (
+              <View style={[styles.ruleItem, { marginTop: 10 }]}>
+                <Ionicons name="image-outline" size={16} color={Colors.accentDanger} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.ruleTitle}>Remaining Image Strikes</Text>
+                  <Text style={styles.ruleDesc}>
+                    {submissionStatus.remainingImageStrikes} remaining; {submissionStatus.invalidImageStrikes || 0} invalid-image strike(s) recorded.
+                  </Text>
+                </View>
+              </View>
+            )}
+          </View>
         </View>
-      </View>
+      )}
 
       {/* Action Buttons: Sign Out */}
       <View style={styles.actionsContainer}>

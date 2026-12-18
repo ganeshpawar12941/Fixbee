@@ -17,6 +17,7 @@ import { useAuth } from '../context/AuthContext';
 import { useComplaints } from '../context/ComplaintsContext';
 import Header from '../components/Header';
 import ComplaintCard from '../components/ComplaintCard';
+import ComplaintsLoadingState from '../components/ComplaintsLoadingState';
 import ComplaintDetailModal from './ComplaintDetailModal';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
 
@@ -44,6 +45,7 @@ export default function HomeScreen({
     toggleLike,
     deleteComplaint,
     refreshLocalData,
+    isLoadingFeed,
   } = useComplaints();
 
   const [refreshing, setRefreshing] = useState(false);
@@ -205,7 +207,9 @@ export default function HomeScreen({
           />
         )}
         ListHeaderComponent={renderHeader()}
-        ListEmptyComponent={
+        ListEmptyComponent={isLoadingFeed ? (
+          <ComplaintsLoadingState />
+        ) : (
           <View style={styles.emptyContainer}>
             <Ionicons name="folder-open-outline" size={40} color={Colors.textMuted} style={{ marginBottom: 8 }} />
             <Text style={styles.emptyTitle}>No Complaints Found</Text>
@@ -225,7 +229,7 @@ export default function HomeScreen({
               </TouchableOpacity>
             )}
           </View>
-        }
+        )}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

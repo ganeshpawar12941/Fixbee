@@ -15,6 +15,7 @@ import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
 import { useOfflineDrafts } from '../context/OfflineDraftsContext';
 import { useConnectivity } from '../context/ConnectivityContext';
+import ComplaintsLoadingState from '../components/ComplaintsLoadingState';
 
 export default function StudentPanelScreen({
   onSelectComplaint,
@@ -32,6 +33,7 @@ export default function StudentPanelScreen({
     deleteComplaint,
     refreshLocalData,
     toggleLike,
+    isLoadingComplaints,
   } = useComplaints();
   const {
     drafts,
@@ -401,6 +403,8 @@ export default function StudentPanelScreen({
             </View>
           );
         })
+      ) : isLoadingComplaints ? (
+        <ComplaintsLoadingState />
       ) : (
         <View style={styles.emptyStateCard}>
           <Ionicons name="document-text-outline" size={38} color={Colors.textMuted} style={{ marginBottom: 6 }} />

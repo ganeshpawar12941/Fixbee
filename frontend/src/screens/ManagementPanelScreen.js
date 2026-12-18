@@ -14,6 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
 import ResolveModal from '../components/ResolveModal';
+import ComplaintsLoadingState from '../components/ComplaintsLoadingState';
 
 export default function ManagementPanelScreen({ onSelectComplaint, initialStatus = 'submitted', viewMode = 'assigned' }) {
   const showAlert = useFixbeeAlert();
@@ -25,6 +26,7 @@ export default function ManagementPanelScreen({ onSelectComplaint, initialStatus
     resolveComplaint,
     refreshLocalData,
     decrementRejectedComplaintStrike,
+    isLoadingComplaints,
   } = useComplaints();
 
   const [refreshing, setRefreshing] = useState(false);
@@ -394,6 +396,8 @@ export default function ManagementPanelScreen({ onSelectComplaint, initialStatus
                 </View>
               );
             })
+          ) : isLoadingComplaints ? (
+            <ComplaintsLoadingState />
           ) : (
             <View style={styles.emptyContainer}>
               <Ionicons
