@@ -38,7 +38,7 @@ export const AuthProvider = ({ children }) => {
         }
         setUser(restoredUser);
         setToken(restoredToken);
-      } else if (storedUser || storedToken) {
+      } else if (storedUser || restoredToken) {
         await AsyncStorage.multiRemove([
           '@fixbee_user',
           '@fixbee_token',

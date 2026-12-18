@@ -15,7 +15,7 @@ import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
 import ResolveModal from '../components/ResolveModal';
 
-export default function ManagementPanelScreen({ onSelectComplaint }) {
+export default function ManagementPanelScreen({ onSelectComplaint, initialStatus = 'all' }) {
   const showAlert = useFixbeeAlert();
   const { user } = useAuth();
   const {
@@ -24,10 +24,11 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
     updateComplaintStatus,
     resolveComplaint,
     refreshLocalData,
+    decrementRejectedComplaintStrike,
   } = useComplaints();
 
   const [refreshing, setRefreshing] = useState(false);
-  const [activeStatusFilter, setActiveStatusFilter] = useState('all'); // 'all' | 'submitted' | 'under_review' | 'in_progress' | 'resolved'
+  const [activeStatusFilter, setActiveStatusFilter] = useState(initialStatus); // 'all' | 'submitted' | 'under_review' | 'in_progress' | 'resolved'
   const [selectedActionTarget, setSelectedActionTarget] = useState(null);
   const [actionType, setActionType] = useState('status'); // 'status' | 'resolve'
 
@@ -81,6 +82,15 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
       setSelectedActionTarget(null);
     } catch (error) {
       showAlert('Status Update Failed', error.message || 'Unable to update complaint status.');
+    }
+  };
+
+  const handleDecrementStrike = async (complaint) => {
+    try {
+      await decrementRejectedComplaintStrike(complaint._id || complaint.id);
+      showAlert('Strike decremented', 'One reporter image strike was decremented and the reporter was notified.');
+    } catch (error) {
+      showAlert('Unable to decrement strike', error.message || 'Please try again.');
     }
   };
 
@@ -254,6 +264,16 @@ export default function ManagementPanelScreen({ onSelectComplaint }) {
 
                   {/* Management Action Bar */}
                   <View style={styles.ticketActionRow}>
+                    {item.status === 'rejected' && !item.strikeDecrementedAt && (
+                      <TouchableOpacity
+                        style={styles.actionBtnSecondary}
+                        onPress={() => handleDecrementStrike(item)}
+                        activeOpacity={0.8}
+                      >
+                        <Ionicons name="remove-circle-outline" size={13} color={Colors.accentDanger} />
+                        <Text style={[styles.actionBtnSecondaryText, { color: Colors.accentDanger }]}>Decrement Strike</Text>
+                      </TouchableOpacity>
+                    )}
                     {(allowedNextStatuses[item.status] || []).length > 0 && (
                       <TouchableOpacity
                         style={styles.actionBtnSecondary}

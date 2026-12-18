@@ -13,6 +13,8 @@ import {
     deleteComplaint,
     getComplaintByDraftId,
     validateComplaintCoordinates,
+    getLikedComplaints,
+    decrementRejectedComplaintStrike,
 } from "../services/complaint.service.js";
 
 import ApiResponse from "../utils/ApiResponse.js";
@@ -26,6 +28,7 @@ import {
 } from "../services/ai.service.js";
 
 import ApiError from "../utils/ApiError.js";
+import mongoose from "mongoose";
 
 // Create a new complaint
 const createComplaintController = asyncHandler(
@@ -71,6 +74,17 @@ const getMyComplaintsController = asyncHandler(
                 result,
                 "Your complaints fetched successfully"
             )
+        );
+    }
+);
+
+export const getLikedComplaintsController = asyncHandler(
+    async (req, res) => {
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
+        const result = await getLikedComplaints(req.user, page, limit);
+        res.status(200).json(
+            new ApiResponse(200, result, "Liked complaints fetched successfully")
         );
     }
 );
@@ -159,6 +173,9 @@ export const deleteComplaintController = asyncHandler(
 // Get one complaint
 const getComplaintByIdController = asyncHandler(
     async (req, res) => {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            throw new ApiError(400, "Invalid complaint ID");
+        }
         const complaint = await getComplaintById(
             req.params.id,
             req.user
@@ -248,6 +265,15 @@ export const updateComplaintStatusController = asyncHandler(
                     "Complaint status updated successfully"
                 )
             );
+    }
+);
+
+export const decrementRejectedComplaintStrikeController = asyncHandler(
+    async (req, res) => {
+        const complaint = await decrementRejectedComplaintStrike(req.params.id, req.user);
+        return res.status(200).json(
+            new ApiResponse(200, complaint, "Rejected complaint strike decremented successfully")
+        );
     }
 );
 

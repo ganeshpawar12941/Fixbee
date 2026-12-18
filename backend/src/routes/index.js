@@ -5,6 +5,8 @@ import complaintRoutes from "./complaint.routes.js";
 import notificationRoutes from "./notification.routes.js";
 import dashboardRoutes from "./dashboard.routes.js";
 import adminRoutes from "./admin.routes.js";
+import protect from "../middlewares/auth.middleware.js";
+import { getLikedComplaintsController } from "../controllers/complaint.controller.js";
 
 const router = Router();
 
@@ -21,6 +23,7 @@ router.get("/health", (_req, res) => {
 router.use("/auth", authRoutes);
 
 router.use("/complaints", complaintRoutes);
+router.get("/liked-complaints", protect, getLikedComplaintsController);
 
 router.use("/notifications", notificationRoutes);
 

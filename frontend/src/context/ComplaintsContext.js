@@ -59,6 +59,7 @@ export const ComplaintsProvider = ({ children }) => {
   const { user } = useAuth();
   const [complaints, setComplaints] = useState([]);
   const [feedItems, setFeedItems] = useState([]);
+  const [likedComplaints, setLikedComplaints] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [studentDashboard, setStudentDashboard] = useState(null);
   const [managementDashboard, setManagementDashboard] = useState(null);
@@ -110,6 +111,7 @@ export const ComplaintsProvider = ({ children }) => {
 
     if (!user) {
       setComplaints([]);
+      setLikedComplaints([]);
       setFeedItems([]);
       setNotifications([]);
       setStudentDashboard(null);
@@ -145,6 +147,9 @@ export const ComplaintsProvider = ({ children }) => {
             }, user);
           });
         });
+      });
+      addTask('liked complaints', fetchAllPages('/liked-complaints'), ({ rows }) => {
+        setLikedComplaints(rows.map((item) => withCurrentStudent({ ...item, isLiked: true }, user)));
       });
       addTask(
         'student dashboard',
@@ -325,6 +330,9 @@ export const ComplaintsProvider = ({ children }) => {
         ? { ...item, isLiked: result.isLiked, likesCount: result.likesCount }
         : item
     )));
+    setLikedComplaints((current) => result.isLiked
+      ? current
+      : current.filter((item) => String(getId(item)) !== String(complaintId)));
     return result;
   };
 
@@ -417,6 +425,15 @@ const createComplaint = async (complaintData) => {
     return response.data;
   };
 
+  const decrementRejectedComplaintStrike = async (complaintId) => {
+    const response = await apiService.patch(`/complaints/${complaintId}/decrement-strike`);
+    setComplaints((current) => current.filter(
+      (item) => String(getId(item)) !== String(complaintId)
+    ));
+    refreshAfterMutation('rejected complaint strike decrement');
+    return response.data;
+  };
+
   const resolveComplaint = async (complaintId, resolutionPhoto) => {
     const formData = await createImageFormData(resolutionPhoto, 'resolutionPhoto');
     const response = await apiService.patch(`/complaints/${complaintId}/resolve`, formData, true);
@@ -431,6 +448,9 @@ const createComplaint = async (complaintData) => {
       (item) => String(getId(item)) !== String(complaintId)
     ));
     setFeedItems((current) => current.filter(
+      (item) => String(getId(item)) !== String(complaintId)
+    ));
+    setLikedComplaints((current) => current.filter(
       (item) => String(getId(item)) !== String(complaintId)
     ));
     refreshAfterMutation('complaint withdrawal');
@@ -532,6 +552,7 @@ const createComplaint = async (complaintData) => {
     <ComplaintsContext.Provider
       value={{
         complaints,
+        likedComplaints,
         feedComplaints,
         notifications,
         unreadNotificationsCount: notifications.filter((notification) => !notification.isRead).length,
@@ -556,12 +577,14 @@ const createComplaint = async (complaintData) => {
         addAdditionalInfo,
         generateAIDetails,
         updateComplaintStatus,
+        decrementRejectedComplaintStrike,
         resolveComplaint,
         deleteComplaint,
         getComplaintDetails,
         getStudentDashboardData,
         getManagementDashboardData,
         getAdminAnalyticsData,
+        adminAnalytics,
         markNotificationRead,
         markAllNotificationsRead,
         upsertNotification,

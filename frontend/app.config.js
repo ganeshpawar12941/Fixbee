@@ -36,10 +36,12 @@ module.exports = ({ config }) => ({
     fixbeeAndroidFirebaseConfigured: isAndroidFirebaseConfigured,
   },
   plugins: [
+    'expo-font',
     ...(config.plugins || []).filter(
       (plugin) =>
         (Array.isArray(plugin) ? plugin[0] : plugin) !==
-        '@react-native-google-signin/google-signin'
+        '@react-native-google-signin/google-signin' &&
+        (Array.isArray(plugin) ? plugin[0] : plugin) !== 'expo-font'
     ),
     [
       '@react-native-google-signin/google-signin',

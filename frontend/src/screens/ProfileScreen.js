@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -12,11 +12,14 @@ import { Colors } from '../theme/colors';
 import { useAuth } from '../context/AuthContext';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
+import RoleDrawer from '../components/RoleDrawer';
 
-export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaints }) {
+export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaints, onDrawerAction }) {
   const showAlert = useFixbeeAlert();
   const { user, signOut } = useAuth();
   const { getStudentDashboardData } = useComplaints();
+  const [drawerVisible, setDrawerVisible] = useState(false);
+  const [selectedDrawerKey, setSelectedDrawerKey] = useState('my_profile');
 
   const isStudent = user?.role === 'student';
   const studentDashboard = isStudent ? getStudentDashboardData() : null;
@@ -54,6 +57,7 @@ export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaint
   const badge = getRoleBadge(user);
 
   return (
+    <View style={styles.screenContainer}>
     <ScrollView style={styles.screenContainer} contentContainerStyle={styles.scrollContent}>
       {/* Top Header */}
       <View style={styles.topBar}>
@@ -61,7 +65,17 @@ export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaint
           <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.topBarTitle}>Account & Permissions</Text>
-        <View style={{ width: 22 }} />
+        <TouchableOpacity
+          onPress={() => {
+            setSelectedDrawerKey('my_profile');
+            setDrawerVisible(true);
+          }}
+          style={styles.menuBtn}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityLabel="Open role menu"
+        >
+          <Ionicons name="menu" size={24} color={Colors.textPrimary} />
+        </TouchableOpacity>
       </View>
 
       {/* User Hero Card */}
@@ -98,28 +112,6 @@ export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaint
         </View>
       </View>
 
-      {/* My Complaints Entry (Moved from Bottom Nav into Profile for Students) */}
-      {isStudent && (
-        <TouchableOpacity
-          style={styles.myComplaintsCard}
-          onPress={onOpenMyComplaints}
-          activeOpacity={0.85}
-        >
-          <View style={styles.myComplaintsLeft}>
-            <View style={styles.myComplaintsIconBox}>
-              <Ionicons name="folder-open" size={20} color="#0A0A0C" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.myComplaintsTitle}>My Complaints</Text>
-              <Text style={styles.myComplaintsSub}>
-                {studentStats?.totalComplaints || 0} total • {studentStats?.pending || 0} pending review • {studentStats?.resolved || 0} resolved
-              </Text>
-            </View>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={Colors.primary} />
-        </TouchableOpacity>
-      )}
-
       {/* Complaint rules */}
       <View style={styles.sectionContainer}>
         <View style={styles.sectionHeaderRow}>
@@ -142,19 +134,28 @@ export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaint
         </View>
       </View>
 
-      {/* Action Buttons: Replay Intro & Sign Out */}
+      {/* Action Buttons: Sign Out */}
       <View style={styles.actionsContainer}>
-        <TouchableOpacity style={styles.secondaryActionBtn} onPress={onReplayIntro} activeOpacity={0.8}>
-          <Ionicons name="play-circle-outline" size={18} color={Colors.textSecondary} />
-          <Text style={styles.secondaryActionText}>Replay Intro Walkthrough</Text>
-        </TouchableOpacity>
-
         <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut} activeOpacity={0.8}>
           <Ionicons name="log-out-outline" size={18} color={Colors.accentDanger} />
           <Text style={styles.signOutText}>Sign Out</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>
+    <RoleDrawer
+      visible={drawerVisible}
+      role={user?.role}
+      selectedKey={selectedDrawerKey}
+      onClose={() => {
+        setDrawerVisible(false);
+        setSelectedDrawerKey('my_profile');
+      }}
+      onSelect={(key) => {
+        setSelectedDrawerKey(key);
+        onDrawerAction?.(key);
+      }}
+    />
+    </View>
   );
 }
 
@@ -174,6 +175,9 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   backBtn: {
+    padding: 4,
+  },
+  menuBtn: {
     padding: 4,
   },
   topBarTitle: {

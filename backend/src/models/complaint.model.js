@@ -176,6 +176,17 @@ const complaintSchema = new mongoose.Schema(
             default: null,
         },
 
+        strikeDecrementedAt: {
+            type: Date,
+            default: null,
+        },
+
+        strikeDecrementedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+        },
+
         // Students who liked this complaint
         likedBy: [
             {

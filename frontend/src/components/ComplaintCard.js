@@ -21,6 +21,7 @@ export default function ComplaintCard({
   const showAlert = useFixbeeAlert();
   const scaleAnim = useRef(new Animated.Value(1)).current;
   const [imgError, setImgError] = useState(false);
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
 
   const isLiked = complaint.isLiked;
   const likesCount = complaint.likesCount || 0;
@@ -86,37 +87,62 @@ export default function ComplaintCard({
       : 'Campus';
 
   const categoryName = (complaint.category || 'General').replace('_', ' ');
+  const uploaderName =
+    complaint.student?.name || complaint.studentName || 'Unknown student';
+  const uploaderPicture =
+    complaint.student?.profilePicture || complaint.studentProfilePicture;
+  const uploaderInitial = uploaderName?.trim()?.charAt(0)?.toUpperCase() || '?';
 
   return (
     <View style={styles.card}>
-      {/* 1. Header: Clean Metadata (No r/ prefixes, pure Black & Yellow) */}
-      <View style={styles.headerRow}>
-        <View style={styles.headerLeft}>
-          <Text style={styles.categoryBadge}>{categoryName.toUpperCase()}</Text>
-          <Text style={styles.dotSeparator}>•</Text>
-          <Text style={styles.locationText}>{locationDisplay}</Text>
-          <Text style={styles.dotSeparator}>•</Text>
-          <Text style={styles.timeText}>{formatTimeAgo(complaint.createdAt)}</Text>
+      <View style={styles.authorRow}>
+        <View style={styles.authorDetails}>
+          {uploaderPicture ? (
+            <Image
+              source={{ uri: uploaderPicture }}
+              style={styles.authorAvatar}
+            />
+          ) : (
+            <View style={[styles.authorAvatar, styles.authorInitialAvatar]}>
+              <Text style={styles.authorInitial}>{uploaderInitial}</Text>
+            </View>
+          )}
+          <View style={styles.authorText}>
+            <Text style={styles.authorName} numberOfLines={1}>
+              {uploaderName}
+            </Text>
+          </View>
         </View>
 
-        {/* Clean Status Pill */}
-        <View style={[styles.statusPill, { borderColor: statusInfo.color }]}>
+        <View
+          style={[
+            styles.statusPill,
+            { borderColor: statusInfo.color, backgroundColor: statusInfo.bg },
+          ]}
+        >
           <Text style={[styles.statusText, { color: statusInfo.color }]}>
             {statusInfo.label}
           </Text>
         </View>
       </View>
 
-      {/* 2. Title */}
+      <View style={styles.metaRow}>
+        <View style={styles.categoryBadge}>
+          <Ionicons name="pricetag-outline" size={12} color={Colors.primary} />
+          <Text style={styles.categoryText}>{categoryName}</Text>
+        </View>
+        <View style={styles.locationMeta}>
+          <Ionicons name="location-outline" size={13} color={Colors.textMuted} />
+          <Text style={styles.locationText} numberOfLines={1}>
+            {locationDisplay}
+          </Text>
+        </View>
+      </View>
+
       <TouchableOpacity activeOpacity={0.85} onPress={() => onSelect(complaint)}>
         <Text style={styles.titleText}>{complaint.title}</Text>
       </TouchableOpacity>
 
-      {complaint.description ? (
-        <Text style={styles.descriptionText}>{complaint.description}</Text>
-      ) : null}
-
-      {/* 3. Image Preview */}
       {complaint.imageUrl && !imgError && (
         <TouchableOpacity
           activeOpacity={0.9}
@@ -140,9 +166,30 @@ export default function ComplaintCard({
         </TouchableOpacity>
       )}
 
-      {/* 5. Minimal Black & Yellow Action Bar */}
+      {complaint.description ? (
+        <View style={styles.descriptionBlock}>
+          <Text
+            style={styles.descriptionText}
+            numberOfLines={descriptionExpanded ? undefined : 1}
+          >
+            {complaint.description}
+          </Text>
+          {complaint.description.length > 70 ? (
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => setDescriptionExpanded((expanded) => !expanded)}
+              style={styles.moreButton}
+            >
+              <Text style={styles.moreButtonText}>
+                {descriptionExpanded ? 'less' : 'more'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+
       <View style={styles.actionBar}>
-        {/* Upvote Pill */}
+        <Text style={styles.timeText}>{formatTimeAgo(complaint.createdAt)}</Text>
         <TouchableOpacity
           style={[styles.upvoteButton, isLiked && styles.upvoteButtonActive]}
           onPress={handleLikePress}
@@ -160,7 +207,6 @@ export default function ComplaintCard({
           </Text>
         </TouchableOpacity>
 
-        {/* Owner Delete Button */}
         {isOwner && complaint.status === 'submitted' && (
           <TouchableOpacity
             style={styles.actionBtn}
@@ -186,44 +232,82 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     padding: 14,
   },
-  headerRow: {
+  authorRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: 10,
   },
-  headerLeft: {
+  authorDetails: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-    flexWrap: 'wrap',
+    marginRight: 8,
   },
-  categoryBadge: {
-    fontSize: 10,
+  authorAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    marginRight: 8,
+    backgroundColor: Colors.bgInput,
+  },
+  authorInitialAvatar: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 193, 7, 0.45)',
+    backgroundColor: 'rgba(255, 193, 7, 0.14)',
+  },
+  authorInitial: {
+    fontSize: 14,
     fontWeight: '900',
     color: Colors.primary,
-    letterSpacing: 0.5,
   },
-  dotSeparator: {
+  authorText: {
+    flex: 1,
+  },
+  authorName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Colors.textPrimary,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  categoryBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 193, 7, 0.10)',
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    marginRight: 8,
+  },
+  categoryText: {
     fontSize: 10,
-    color: Colors.textMuted,
-    marginHorizontal: 5,
+    fontWeight: '800',
+    color: Colors.primary,
+    textTransform: 'capitalize',
+    marginLeft: 4,
+  },
+  locationMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
   },
   locationText: {
     fontSize: 11,
     color: Colors.textSecondary,
     fontWeight: '600',
-  },
-  timeText: {
-    fontSize: 11,
-    color: Colors.textMuted,
+    marginLeft: 3,
   },
   statusPill: {
     paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 12,
+    paddingVertical: 4,
+    borderRadius: 10,
     borderWidth: 1,
-    backgroundColor: 'transparent',
   },
   statusText: {
     fontSize: 10,
@@ -270,19 +354,36 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#22C55E',
   },
+  descriptionBlock: {
+    marginBottom: 10,
+  },
   descriptionText: {
     fontSize: 12,
     color: Colors.textSecondary,
     lineHeight: 18,
-    marginBottom: 10,
+  },
+  moreButton: {
+    alignSelf: 'flex-start',
+    marginTop: 2,
+  },
+  moreButtonText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.primary,
   },
   actionBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
     borderTopWidth: 1,
     borderTopColor: Colors.divider,
     paddingTop: 8,
     gap: 8,
+  },
+  timeText: {
+    flex: 1,
+    fontSize: 11,
+    color: Colors.textMuted,
   },
   upvoteButton: {
     flexDirection: 'row',

@@ -21,14 +21,17 @@ export default function StudentPanelScreen({
   onNavigateAdd,
   onEditComplaint,
   onContinueDraft,
+  initialSection = 'all',
 }) {
   const showAlert = useFixbeeAlert();
   const { user } = useAuth();
   const {
     complaints,
+    likedComplaints,
     getStudentDashboardData,
     deleteComplaint,
     refreshLocalData,
+    toggleLike,
   } = useComplaints();
   const {
     drafts,
@@ -40,6 +43,7 @@ export default function StudentPanelScreen({
   const { isOnline } = useConnectivity();
 
   const [refreshing, setRefreshing] = useState(false);
+  const [activeStatusFilter, setActiveStatusFilter] = useState('submitted');
 
   const studentData = getStudentDashboardData();
   const stats = studentData.statistics;
@@ -49,6 +53,22 @@ export default function StudentPanelScreen({
   const myComplaints = complaints.filter(
     (c) => (c.student?._id || c.student?.id || c.student) === currentUserId
   );
+  const activeComplaints = myComplaints.filter((c) =>
+    ['submitted', 'under_review', 'in_progress'].includes(c.status)
+  );
+  const statusFilteredComplaints = activeStatusFilter === 'all'
+    ? activeComplaints
+    : activeComplaints.filter((c) => c.status === activeStatusFilter);
+  const likedComplaintsForStudent = likedComplaints;
+  const displayedComplaints = initialSection === 'resolved'
+    ? myComplaints.filter((c) => c.status === 'resolved')
+    : initialSection === 'liked'
+      ? likedComplaintsForStudent
+      : initialSection === 'complaints'
+        ? statusFilteredComplaints
+        : myComplaints;
+  const showDrafts = initialSection === 'all' || initialSection === 'drafts';
+  const showComplaints = initialSection !== 'drafts';
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -177,6 +197,8 @@ export default function StudentPanelScreen({
         </View>
       </View>
 
+      {showDrafts && (
+      <>
       <View style={styles.sectionHeaderRow}>
         <Text style={styles.sectionTitle}>Saved Drafts ({drafts.length})</Text>
       </View>
@@ -243,19 +265,41 @@ export default function StudentPanelScreen({
       ) : (
         <Text style={styles.draftEmptyText}>Complaint drafts you save will appear here.</Text>
       )}
+      </>
+      )}
 
+      {showComplaints && (
+      <>
       {/* My Complaints Header */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionTitle}>My Campus Reports ({myComplaints.length})</Text>
-        <TouchableOpacity style={styles.addBtn} onPress={onNavigateAdd} activeOpacity={0.8}>
-          <Ionicons name="add" size={16} color="#0A0A0C" />
-          <Text style={styles.addBtnText}>New Report</Text>
-        </TouchableOpacity>
+        <Text style={styles.sectionTitle}>
+          {initialSection === 'resolved' ? 'Resolved Complaints' : initialSection === 'liked' ? 'Liked Complaints' : 'My Campus Reports'} ({displayedComplaints.length})
+        </Text>
+        {initialSection !== 'liked' && (
+          <TouchableOpacity style={styles.addBtn} onPress={onNavigateAdd} activeOpacity={0.8}>
+            <Ionicons name="add" size={16} color="#0A0A0C" />
+            <Text style={styles.addBtnText}>New Report</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
+      {initialSection === 'complaints' && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.statusTabs} contentContainerStyle={styles.statusTabsContent}>
+          {[['submitted', 'Submitted'], ['under_review', 'Under Review'], ['in_progress', 'In Progress']].map(([key, label]) => (
+            <TouchableOpacity
+              key={key}
+              style={[styles.statusTab, activeStatusFilter === key && styles.statusTabActive]}
+              onPress={() => setActiveStatusFilter(key)}
+            >
+              <Text style={[styles.statusTabText, activeStatusFilter === key && styles.statusTabTextActive]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
+
       {/* Complaints List */}
-      {myComplaints.length > 0 ? (
-        myComplaints.map((item) => {
+      {displayedComplaints.length > 0 ? (
+        displayedComplaints.map((item) => {
           const statusInfo = StatusPills[item.status] || StatusPills.submitted;
           return (
             <View key={item._id || item.id} style={styles.complaintCard}>
@@ -333,6 +377,15 @@ export default function StudentPanelScreen({
                 <View style={styles.footerLeft}>
                   <Text style={styles.footerText}>▲ {item.likesCount || 0} upvotes</Text>
                 </View>
+                {initialSection === 'liked' && (
+                  <TouchableOpacity
+                    style={styles.viewThreadBtn}
+                    onPress={() => toggleLike?.(item._id || item.id)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.viewThreadText}>Unlike</Text>
+                  </TouchableOpacity>
+                )}
 
                 <TouchableOpacity
                   style={styles.viewThreadBtn}
@@ -349,7 +402,7 @@ export default function StudentPanelScreen({
       ) : (
         <View style={styles.emptyStateCard}>
           <Ionicons name="document-text-outline" size={38} color={Colors.textMuted} style={{ marginBottom: 6 }} />
-          <Text style={styles.emptyTitle}>You haven't reported any issues yet</Text>
+          <Text style={styles.emptyTitle}>You have not reported any issues yet</Text>
           <Text style={styles.emptySub}>
             Spot broken fixtures, electrical sparks, or water leaks? Buzz the campus team!
           </Text>
@@ -358,6 +411,8 @@ export default function StudentPanelScreen({
             <Text style={styles.emptyAddBtnText}>Report A Problem Now</Text>
           </TouchableOpacity>
         </View>
+      )}
+      </>
       )}
     </ScrollView>
   );
@@ -488,6 +543,31 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: Colors.textPrimary,
+  },
+  statusTabs: {
+    marginBottom: 12,
+  },
+  statusTabsContent: {
+    gap: 8,
+  },
+  statusTab: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.borderSubtle,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  statusTabActive: {
+    borderColor: Colors.primary,
+    backgroundColor: 'rgba(255, 193, 7, 0.12)',
+  },
+  statusTabText: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  statusTabTextActive: {
+    color: Colors.primary,
   },
   draftCard: {
     flexDirection: 'row',

@@ -19,7 +19,7 @@ import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ComplaintsProvider, useComplaints } from './src/context/ComplaintsContext';
 import { OfflineDraftsProvider } from './src/context/OfflineDraftsContext';
 import { ConnectivityProvider } from './src/context/ConnectivityContext';
-import { FixbeeAlertProvider } from './src/context/FixbeeAlertContext';
+import { FixbeeAlertProvider, useFixbeeAlert } from './src/context/FixbeeAlertContext';
 import { Colors } from './src/theme/colors';
 import ConnectivityBanner from './src/components/ConnectivityBanner';
 import IntroScreen from './src/screens/IntroScreen';
@@ -33,19 +33,27 @@ import StudentPanelScreen from './src/screens/StudentPanelScreen';
 import ComplaintDetailModal from './src/screens/ComplaintDetailModal';
 import NotificationsModal from './src/components/NotificationsModal';
 import PushNotificationManager from './src/components/PushNotificationManager';
+import AdminUtilityScreen from './src/screens/AdminUtilityScreen';
+import AdminUserManagementModal from './src/components/AdminUserManagementModal';
 
 function MainApp() {
   const { user, isAuthenticated, isLoading, hasSeenIntro } = useAuth();
   const { toggleLike, refreshLocalData } = useComplaints();
+  const showAlert = useFixbeeAlert();
   const insets = useSafeAreaInsets();
 
   const [currentTab, setCurrentTab] = useState('home'); // 'home' | 'center' | 'profile'
   const [showIntroModal, setShowIntroModal] = useState(false);
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
   const [showMyComplaintsModal, setShowMyComplaintsModal] = useState(false);
+  const [studentInitialSection, setStudentInitialSection] = useState('all');
   const [activeComplaintDetail, setActiveComplaintDetail] = useState(null);
   const [complaintToEdit, setComplaintToEdit] = useState(null);
   const [draftToEdit, setDraftToEdit] = useState(null);
+  const [adminUtilityMode, setAdminUtilityMode] = useState(null);
+  const [adminManagementScope, setAdminManagementScope] = useState(null);
+  const [managementInitialStatus, setManagementInitialStatus] = useState('all');
+  const [showAdminUserManagement, setShowAdminUserManagement] = useState(false);
   const [navigationHistory, setNavigationHistory] = useState([]);
   const [returnToMyComplaints, setReturnToMyComplaints] = useState(false);
   const isStudent = user?.role === 'student';
@@ -225,6 +233,91 @@ function MainApp() {
 
   const centerConfig = getCenterButtonConfig();
 
+  const handleDrawerAction = (key) => {
+    if (key === 'my_profile') {
+      navigateToTab('profile');
+      return;
+    }
+
+    if (isStudent) {
+      const sectionByKey = {
+        saved_drafts: 'drafts',
+        my_complaints: 'complaints',
+        resolved: 'resolved',
+        liked: 'liked',
+      };
+      if (sectionByKey[key]) {
+        setStudentInitialSection(sectionByKey[key]);
+        setShowMyComplaintsModal(true);
+        return;
+      }
+    }
+
+    if (isAdmin) {
+      if (key === 'all_complaints') {
+        setAdminManagementScope(null);
+        navigateToTab('center');
+        return;
+      }
+      if (key === 'resolved') {
+        setAdminUtilityMode('resolved');
+        return;
+      }
+      if (key === 'user_management') {
+        setShowAdminUserManagement(true);
+        return;
+      }
+      if (key === 'campus_complaints') {
+        setAdminManagementScope('campus');
+        navigateToTab('center');
+        return;
+      }
+      if (key === 'boys_hostel_complaints') {
+        setAdminManagementScope('boys_hostel');
+        navigateToTab('center');
+        return;
+      }
+      if (key === 'girls_hostel_complaints') {
+        setAdminManagementScope('girls_hostel');
+        navigateToTab('center');
+        return;
+      }
+      if (key === 'reports') {
+        setAdminUtilityMode('reports');
+        return;
+      }
+    }
+
+    if (key === 'reports') {
+      setAdminUtilityMode('reports');
+      return;
+    }
+
+    if (key === 'resolved' && (isWarden || isDean)) {
+      setManagementInitialStatus('resolved');
+      navigateToTab('center');
+      return;
+    }
+    if (key === 'assigned_complaints') {
+      setManagementInitialStatus('all');
+      navigateToTab('center');
+      return;
+    }
+    if (['all_complaints'].includes(key)) {
+      navigateToTab('center');
+      return;
+    }
+
+    const labels = {
+      reports: 'Reports & Analytics',
+      user_management: 'User Management',
+      campus_complaints: 'Campus Complaints',
+      boys_hostel_complaints: 'Boys Hostel Complaints',
+      girls_hostel_complaints: 'Girls Hostel Complaints',
+    };
+    showAlert('Unavailable', `${labels[key] || 'This feature'} is not available in the current app view.`);
+  };
+
   return (
     <SafeAreaView style={[styles.safeArea, { paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0 }]}>
       <PushNotificationManager
@@ -266,10 +359,17 @@ function MainApp() {
               ) : isAdmin ? (
                 <AdminPanelScreen
                   onSelectComplaint={(c) => setActiveComplaintDetail(c)}
+                  managementScope={adminManagementScope}
+                  title={adminManagementScope === 'campus' ? 'Campus Complaints' : adminManagementScope === 'boys_hostel' ? 'Boys Hostel Complaints' : adminManagementScope === 'girls_hostel' ? 'Girls Hostel Complaints' : null}
+                  onNavigateScope={(scope) => {
+                    setAdminManagementScope(scope);
+                  }}
+                  onBackToScopes={() => setAdminManagementScope(null)}
                 />
               ) : (
                 <ManagementPanelScreen
                   onSelectComplaint={(c) => setActiveComplaintDetail(c)}
+                  initialStatus={managementInitialStatus}
                 />
               )}
             </>
@@ -280,7 +380,11 @@ function MainApp() {
             <ProfileScreen
               onBack={goBack}
               onReplayIntro={() => setShowIntroModal(true)}
-              onOpenMyComplaints={() => setShowMyComplaintsModal(true)}
+              onOpenMyComplaints={() => {
+                setStudentInitialSection('all');
+                setShowMyComplaintsModal(true);
+              }}
+              onDrawerAction={handleDrawerAction}
             />
           )}
         </View>
@@ -308,6 +412,7 @@ function MainApp() {
                 </View>
 
                 <StudentPanelScreen
+                  initialSection={studentInitialSection}
                   onSelectComplaint={(c) => {
                     setShowMyComplaintsModal(false);
                     setReturnToMyComplaints(true);
@@ -339,6 +444,27 @@ function MainApp() {
           </Modal>
         )}
 
+        {adminUtilityMode && (
+          <Modal visible={!!adminUtilityMode} animationType="slide" onRequestClose={() => setAdminUtilityMode(null)}>
+            <SafeAreaView style={styles.safeArea}>
+              <AdminUtilityScreen
+                mode={adminUtilityMode}
+                onClose={() => setAdminUtilityMode(null)}
+                onSelectComplaint={(complaint) => {
+                  setAdminUtilityMode(null);
+                  setActiveComplaintDetail(complaint);
+                }}
+              />
+            </SafeAreaView>
+          </Modal>
+        )}
+
+        <AdminUserManagementModal
+          visible={showAdminUserManagement}
+          onClose={() => setShowAdminUserManagement(false)}
+          currentUserId={user?._id || user?.id}
+        />
+
         {/* Notifications Modal */}
         {showNotificationsModal && (
           <NotificationsModal
@@ -347,6 +473,7 @@ function MainApp() {
             onSelectComplaint={(c) => setActiveComplaintDetail(c)}
             onOpenSavedDrafts={() => {
               setShowNotificationsModal(false);
+              setStudentInitialSection('drafts');
               setShowMyComplaintsModal(true);
             }}
           />

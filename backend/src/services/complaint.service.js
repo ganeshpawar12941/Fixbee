@@ -541,6 +541,31 @@ const getMyComplaints = async (user, page = 1, limit = 10) => {
     };
 };
 
+export const getLikedComplaints = async (user, page = 1, limit = 10) => {
+    const filter = { likedBy: user.id, isDeleted: { $ne: true } };
+    const complaints = await Complaint.find(filter)
+        .select(
+            "title description locationType category imageUrl severity status createdAt updatedAt resolvedAt resolutionPhoto rejectionReason statusHistory likesCount likedBy additionalInfo assignedManagement student"
+        )
+        .populate("student", "name email role")
+        .populate("assignedManagement", "name email role")
+        .populate("additionalInfo.sender", "name role")
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit);
+    const total = await Complaint.countDocuments(filter);
+
+    return {
+        complaints: complaints.map((complaint) => {
+            const data = complaint.toObject();
+            data.isLiked = true;
+            delete data.likedBy;
+            return data;
+        }),
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+};
+
 // Get public campus complaint feed
 export const getPublicComplaintFeed = async (
     user,
@@ -710,7 +735,6 @@ export const deleteComplaint = async (complaintId, user) => {
         throw new ApiError(404, "Complaint not found");
     }
 
-    // Only the complaint owner can delete it
     if (complaint.student.toString() !== user.id) {
         throw new ApiError(403, "You can only delete your own complaints");
     }
@@ -723,10 +747,7 @@ export const deleteComplaint = async (complaintId, user) => {
         );
     }
 
-    complaint.isDeleted = true;
-    complaint.deletedAt = new Date();
-
-    await complaint.save({ validateModifiedOnly: true });
+    await Complaint.deleteOne({ _id: complaint._id });
 
     return {
         message: "Complaint deleted successfully",
@@ -994,6 +1015,80 @@ export const updateComplaintStatus = async (complaintId, newStatus, user) => {
         relatedComplaint: complaint._id,
     });
 
+
+    return complaint;
+};
+
+export const decrementRejectedComplaintStrike = async (complaintId, user) => {
+    if (!["warden", "infrastructure_dean"].includes(user.role)) {
+        throw new ApiError(403, "Only warden or infrastructure dean can decrement complaint strikes");
+    }
+
+    const complaint = await Complaint.findById(complaintId)
+        .populate("student", "name email invalidImageStrikes")
+        .populate("assignedManagement", "name email role");
+
+    if (!complaint || complaint.isDeleted) {
+        throw new ApiError(404, "Complaint not found");
+    }
+    if (complaint.status !== "rejected") {
+        throw new ApiError(400, "Only rejected complaints can have a strike decremented");
+    }
+    if (!canManageComplaint(complaint, user)) {
+        throw new ApiError(403, "You can only process complaints in your jurisdiction");
+    }
+    if (complaint.strikeDecrementedAt) {
+        throw new ApiError(409, "The image strike has already been decremented for this complaint");
+    }
+
+    const reporter = complaint.student;
+    if (!reporter) {
+        throw new ApiError(404, "Reporter not found");
+    }
+
+    complaint.strikeDecrementedAt = new Date();
+    complaint.strikeDecrementedBy = user.id;
+    await complaint.save({ validateModifiedOnly: true });
+
+    const didDecrement = (reporter.invalidImageStrikes || 0) > 0;
+    if (didDecrement) {
+        reporter.invalidImageStrikes -= 1;
+        await reporter.save({ validateModifiedOnly: true });
+    }
+
+    const managementName = complaint.assignedManagement?.name
+        || complaint.assignedManagement?.email
+        || "Not assigned";
+    const message = didDecrement
+        ? `Your invalid complaint "${complaint.title}" was rejected. One image strike was decremented (your strike count is now ${reporter.invalidImageStrikes || 0}).`
+        : `Your invalid complaint "${complaint.title}" was rejected. No image strike was available to decrement (your strike count is 0).`;
+
+    await createNotificationSafely({
+        recipient: reporter._id,
+        type: "complaint_rejected",
+        title: "Invalid Complaint Strike Decremented",
+        message,
+        relatedComplaint: complaint._id,
+    });
+
+    await sendEmailSafely({
+        to: reporter.email,
+        subject: "Fixbee: invalid complaint rejected",
+        html: `
+            <p>Hello ${reporter.name || "Student"},</p>
+            <p>This complaint was marked invalid and rejected:</p>
+            <ul>
+                <li><strong>Title:</strong> ${complaint.title}</li>
+                <li><strong>Location:</strong> ${complaint.locationType}</li>
+                <li><strong>Category/type:</strong> ${complaint.category}</li>
+                <li><strong>Assigned management:</strong> ${managementName}</li>
+            </ul>
+            ${complaint.imageUrl ? `<p><strong>Complaint image:</strong></p><img src="${complaint.imageUrl}" alt="Complaint image" style="max-width:600px;width:100%;height:auto;" />` : ""}
+            <p>${message}</p>
+        `,
+    });
+
+    await Complaint.deleteOne({ _id: complaint._id });
 
     return complaint;
 };
