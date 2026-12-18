@@ -227,7 +227,12 @@ function MainApp() {
       return { label: 'Campus', icon: 'business' };
     }
     if (isWarden) {
-      return { label: 'Hostels', icon: 'bed' };
+      const hostelLabel = user?.wardenType === 'boys_hostel'
+        ? 'Boys Hostel'
+        : user?.wardenType === 'girls_hostel'
+        ? 'Girls Hostel'
+        : 'Hostel';
+      return { label: hostelLabel, icon: 'bed' };
     }
     return { label: 'Complaints', icon: 'add' };
   };
@@ -515,7 +520,15 @@ function MainApp() {
           {/* 2. Center Hero Yellow Bump Button (All Logins) */}
           <TouchableOpacity
             style={styles.centerAddButton}
-            onPress={() => navigateToTab('center')}
+            onPress={() => {
+              if (isWarden || isDean) {
+                setManagementView('assigned');
+                setManagementInitialStatus('submitted');
+                navigateToTab('center');
+                return;
+              }
+              navigateToTab('center');
+            }}
             activeOpacity={0.85}
           >
             <View style={[styles.centerAddCircle, currentTab === 'center' && styles.centerAddCircleActive]}>
