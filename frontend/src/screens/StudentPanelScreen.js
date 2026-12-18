@@ -46,7 +46,7 @@ export default function StudentPanelScreen({
   const [activeStatusFilter, setActiveStatusFilter] = useState('submitted');
 
   const studentData = getStudentDashboardData();
-  const stats = studentData.statistics;
+  const stats = studentData.statistics || {};
   const usage = studentData.monthlyUsage;
 
   const currentUserId = user?._id || user?.id || '';
@@ -151,22 +151,24 @@ export default function StudentPanelScreen({
         </View>
 
         {/* Monthly Submission Quota Bar */}
-        <View style={styles.quotaBox}>
-          <View style={styles.quotaHeader}>
-            <Text style={styles.quotaTitle}>Monthly Report Quota</Text>
-            <Text style={styles.quotaNumbers}>
-              {usage.submitted} / {usage.limit} Used ({usage.remaining} left)
-            </Text>
+        {usage ? (
+          <View style={styles.quotaBox}>
+            <View style={styles.quotaHeader}>
+              <Text style={styles.quotaTitle}>Monthly Report Quota</Text>
+              <Text style={styles.quotaNumbers}>
+                {usage.submitted} / {usage.limit} Used ({usage.remaining} left)
+              </Text>
+            </View>
+            <View style={styles.progressBarBg}>
+              <View
+                style={[
+                  styles.progressBarFill,
+                  { width: `${Math.min(100, (usage.submitted / usage.limit) * 100)}%` },
+                ]}
+              />
+            </View>
           </View>
-          <View style={styles.progressBarBg}>
-            <View
-              style={[
-                styles.progressBarFill,
-                { width: `${Math.min(100, (usage.submitted / usage.limit) * 100)}%` },
-              ]}
-            />
-          </View>
-        </View>
+        ) : null}
 
         {/* Quality Guard Status */}
         <View style={styles.safetyStatusRow}>

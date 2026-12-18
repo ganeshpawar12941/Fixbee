@@ -110,6 +110,7 @@ const getStudentDashboard = async (user) => {
 
         submissionStatus: {
             invalidImageStrikes: user.invalidImageStrikes || 0,
+            remainingImageStrikes: Math.max(0, 10 - (user.invalidImageStrikes || 0)),
             blockedUntil: user.complaintBlockedUntil || null,
         },
 
@@ -119,120 +120,56 @@ const getStudentDashboard = async (user) => {
 
 // Get Management Dashboard
 const getManagementDashboard = async (user) => {
-
-    const allowedRoles = [
-        "warden",
-        "infrastructure_dean",
-        "admin",
-    ];
-
-    if (!allowedRoles.includes(user.role)) {
-        throw new ApiError(
-            403,
-            "You are not authorized to access the management dashboard"
-        );
-    }
-
-    const filter = {
-        ...getManagementComplaintFilter(user),
-        isDeleted: false,
-    };
-
-    // Fetch dashboard information
-    const [
-        complaintStatsRows,
-        recentComplaints,
-        categoryBreakdown,
-        severityBreakdown,
-    ] = await Promise.all([
-        Complaint.aggregate([
-            { $match: filter },
-            {
-                $group: {
-                    _id: null,
-                    totalComplaints: { $sum: 1 },
-                    submitted: {
-                        $sum: { $cond: [{ $eq: ["$status", "submitted"] }, 1, 0] },
-                    },
-                    underReview: {
-                        $sum: { $cond: [{ $eq: ["$status", "under_review"] }, 1, 0] },
-                    },
-                    inProgress: {
-                        $sum: { $cond: [{ $eq: ["$status", "in_progress"] }, 1, 0] },
-                    },
-                    resolved: {
-                        $sum: { $cond: [{ $eq: ["$status", "resolved"] }, 1, 0] },
-                    },
-                    rejected: {
-                        $sum: { $cond: [{ $eq: ["$status", "rejected"] }, 1, 0] },
-                    },
-                },
-            },
-        ]),
-
-        // Recent complaints
-        Complaint.find(filter)
-            .select(
-                "title description locationType category imageUrl severity status createdAt updatedAt statusHistory student assignedManagement resolvedAt resolutionPhoto rejectionReason"
-            )
-            .populate("student", "name profilePicture")
-            .sort({ createdAt: -1 })
-            .limit(5),
-
-        // Category breakdown
-        user.role === "admin" ? Complaint.aggregate([
-            {
-                $match: filter,
-            },
-            {
-                $group: {
-                    _id: "$category",
-                    count: { $sum: 1 },
-                },
-            },
-            {
-                $sort: {
-                    count: -1,
-                },
-            },
-        ]) : Promise.resolve([]),
-
-        // Severity breakdown
-        user.role === "admin" ? Complaint.aggregate([
-            {
-                $match: filter,
-            },
-            {
-                $group: {
-                    _id: "$severity",
-                    count: { $sum: 1 },
-                },
-            },
-            {
-                $sort: {
-                    count: -1,
-                },
-            },
-        ]) : Promise.resolve([]),
+    const allowedRoles = ["warden", "infrastructure_dean", "dean", "admin"];
+    if (!allowedRoles.includes(user.role)) throw new ApiError(403, "You are not authorized to access the management dashboard");
+    const filter = { ...getManagementComplaintFilter(user), isDeleted: false };
+    const now = new Date();
+    const indiaTime = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+    const currentYear = indiaTime.getUTCFullYear();
+    const currentMonth = indiaTime.getUTCMonth();
+    const sixMonthsStart = new Date(Date.UTC(currentYear, currentMonth - 5, 1) - 5.5 * 60 * 60 * 1000);
+    const monthKeys = Array.from({ length: 6 }, (_, index) => {
+        const date = new Date(Date.UTC(currentYear, currentMonth - 5 + index, 1));
+        return date.getUTCFullYear() + "-" + String(date.getUTCMonth() + 1).padStart(2, "0");
+    });
+    const overdueDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const activeStatuses = ["submitted", "under_review", "in_progress"];
+    const [statsRows, recentComplaints, categoryBreakdown, locationBreakdown, severityBreakdown, monthlyCreated, monthlyResolved, averageResolutionTime, overdue, recentOverdueComplaints] = await Promise.all([
+        Complaint.aggregate([{ $match: filter }, { $group: { _id: null,
+            totalComplaints: { $sum: 1 },
+            submitted: { $sum: { $cond: [{ $eq: ["$status", "submitted"] }, 1, 0] } },
+            underReview: { $sum: { $cond: [{ $eq: ["$status", "under_review"] }, 1, 0] } },
+            inProgress: { $sum: { $cond: [{ $eq: ["$status", "in_progress"] }, 1, 0] } },
+            resolved: { $sum: { $cond: [{ $eq: ["$status", "resolved"] }, 1, 0] } },
+            rejected: { $sum: { $cond: [{ $eq: ["$status", "rejected"] }, 1, 0] } }
+        } }]),
+        Complaint.find(filter).select("title description locationType category imageUrl severity status createdAt updatedAt statusHistory student assignedManagement resolvedAt resolutionPhoto rejectionReason").populate("student", "name profilePicture").sort({ createdAt: -1 }).limit(5),
+        Complaint.aggregate([{ $match: filter }, { $group: { _id: "$category", count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
+        Complaint.aggregate([{ $match: filter }, { $group: { _id: "$locationType", count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
+        Complaint.aggregate([{ $match: filter }, { $group: { _id: "$severity", count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
+        Complaint.aggregate([{ $match: { ...filter, createdAt: { $gte: sixMonthsStart } } }, { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$createdAt", timezone: "Asia/Kolkata" } }, count: { $sum: 1 } } }]),
+        Complaint.aggregate([{ $match: { ...filter, status: "resolved", resolvedAt: { $gte: sixMonthsStart, $ne: null } } }, { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$resolvedAt", timezone: "Asia/Kolkata" } }, count: { $sum: 1 } } }]),
+        Complaint.aggregate([{ $match: { ...filter, status: "resolved", resolvedAt: { $ne: null } } }, { $group: { _id: null, averageHours: { $avg: { $divide: [{ $subtract: ["$resolvedAt", "$createdAt"] }, 1000 * 60 * 60] } } } }]),
+        Complaint.countDocuments({ ...filter, status: { $in: activeStatuses }, createdAt: { $lte: overdueDate } }),
+        Complaint.find({ ...filter, status: { $in: activeStatuses }, createdAt: { $lte: overdueDate } }).select("title category locationType severity status createdAt student assignedManagement").populate("student", "name profilePicture").populate("assignedManagement", "name email role").sort({ createdAt: 1 }).limit(10),
     ]);
-
-    const complaintStats = complaintStatsRows[0] || {};
-
+    const row = statsRows[0] || {};
+    const statistics = {
+        totalComplaints: row.totalComplaints || 0, submitted: row.submitted || 0, underReview: row.underReview || 0,
+        inProgress: row.inProgress || 0, resolved: row.resolved || 0, rejected: row.rejected || 0,
+        pending: (row.submitted || 0) + (row.underReview || 0) + (row.inProgress || 0), overdue
+    };
+    const createdMap = new Map(monthlyCreated.map(item => [item._id, item.count]));
+    const resolvedMap = new Map(monthlyResolved.map(item => [item._id, item.count]));
+    const monthlyTrends = monthKeys.map(month => ({ month, complaintsCreated: createdMap.get(month) || 0, complaintsResolved: resolvedMap.get(month) || 0 }));
+    const averageHours = averageResolutionTime[0]?.averageHours ?? null;
     return {
-        statistics: {
-            totalComplaints: complaintStats.totalComplaints || 0,
-            submitted: complaintStats.submitted || 0,
-            underReview: complaintStats.underReview || 0,
-            inProgress: complaintStats.inProgress || 0,
-            resolved: complaintStats.resolved || 0,
-            rejected: complaintStats.rejected || 0,
+        statistics, overdue, recentOverdueComplaints,
+        resolutionPerformance: {
+            averageResolutionHours: averageHours === null ? null : Number(averageHours.toFixed(2)),
+            averageResolutionDays: averageHours === null ? null : Number((averageHours / 24).toFixed(2))
         },
-
-        categoryBreakdown,
-
-        severityBreakdown,
-
-        recentComplaints,
+        categoryBreakdown, locationBreakdown, severityBreakdown, monthlyTrends, recentComplaints
     };
 };
 

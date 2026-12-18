@@ -25,6 +25,7 @@ const MENUS = {
     { key: 'my_profile', label: 'My Profile', icon: 'person-circle-outline' },
     { key: 'assigned_complaints', label: 'Assigned Complaints', icon: 'list-outline' },
     { key: 'resolved', label: 'Resolved Complaints', icon: 'checkmark-done-outline' },
+    { key: 'reports', label: 'Reports & Analytics', icon: 'analytics-outline' },
   ],
   infrastructure_dean: [
     { key: 'my_profile', label: 'My Profile', icon: 'person-circle-outline' },

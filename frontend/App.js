@@ -52,12 +52,13 @@ function MainApp() {
   const [draftToEdit, setDraftToEdit] = useState(null);
   const [adminUtilityMode, setAdminUtilityMode] = useState(null);
   const [adminManagementScope, setAdminManagementScope] = useState(null);
-  const [managementInitialStatus, setManagementInitialStatus] = useState('all');
+  const [managementInitialStatus, setManagementInitialStatus] = useState('submitted');
+  const [managementView, setManagementView] = useState('assigned');
   const [showAdminUserManagement, setShowAdminUserManagement] = useState(false);
   const [navigationHistory, setNavigationHistory] = useState([]);
   const [returnToMyComplaints, setReturnToMyComplaints] = useState(false);
   const isStudent = user?.role === 'student';
-  const isDean = user?.role === 'infrastructure_dean';
+  const isDean = user?.role === 'infrastructure_dean' || user?.role === 'dean';
   const isWarden = user?.role === 'warden';
   const isAdmin = user?.role === 'admin';
   const handleNotificationResponse = useCallback(async (data) => {
@@ -288,18 +289,21 @@ function MainApp() {
       }
     }
 
-    if (key === 'reports') {
-      setAdminUtilityMode('reports');
+    if (key === 'reports' && (isWarden || isDean)) {
+      setManagementView('reports');
+      navigateToTab('center');
       return;
     }
 
     if (key === 'resolved' && (isWarden || isDean)) {
+      setManagementView('assigned');
       setManagementInitialStatus('resolved');
       navigateToTab('center');
       return;
     }
     if (key === 'assigned_complaints') {
-      setManagementInitialStatus('all');
+      setManagementView('assigned');
+      setManagementInitialStatus('submitted');
       navigateToTab('center');
       return;
     }
@@ -370,6 +374,7 @@ function MainApp() {
                 <ManagementPanelScreen
                   onSelectComplaint={(c) => setActiveComplaintDetail(c)}
                   initialStatus={managementInitialStatus}
+                  viewMode={managementView}
                 />
               )}
             </>

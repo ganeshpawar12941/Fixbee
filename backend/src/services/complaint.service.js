@@ -575,7 +575,7 @@ export const getPublicComplaintFeed = async (
 ) => {
 
     const filterQuery = {
-        isDeleted: false,
+        isDeleted: { $ne: true },
         status: { $ne: "resolved" },
     };
 

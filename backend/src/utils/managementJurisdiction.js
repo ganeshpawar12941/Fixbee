@@ -5,7 +5,7 @@ const getManagementLocation = (user) => {
         return null;
     }
 
-    if (user.role === "infrastructure_dean") {
+    if (user.role === "infrastructure_dean" || user.role === "dean") {
         return "campus";
     }
 

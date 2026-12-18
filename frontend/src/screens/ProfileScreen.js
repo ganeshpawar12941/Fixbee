@@ -25,6 +25,7 @@ export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaint
   const studentDashboard = isStudent ? getStudentDashboardData() : null;
   const studentStats = studentDashboard?.statistics;
   const monthlyUsage = studentDashboard?.monthlyUsage;
+  const submissionStatus = studentDashboard?.submissionStatus;
 
   const handleSignOut = () => {
     showAlert('Sign Out', 'Are you sure you want to sign out of FixBee?', [
@@ -127,10 +128,21 @@ export default function ProfileScreen({ onBack, onReplayIntro, onOpenMyComplaint
               <Text style={styles.ruleDesc}>
                 {monthlyUsage
                   ? `Students can submit up to ${monthlyUsage.limit} complaints each month. You have used ${monthlyUsage.submitted} of ${monthlyUsage.limit}.`
-                  : 'Students can submit up to 10 complaints each month.'}
+                  : 'Monthly submission usage is loading.'}
               </Text>
             </View>
           </View>
+          {submissionStatus && (
+            <View style={[styles.ruleItem, { marginTop: 10 }]}>
+              <Ionicons name="image-outline" size={16} color={Colors.accentDanger} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.ruleTitle}>Remaining Image Strikes</Text>
+                <Text style={styles.ruleDesc}>
+                  {submissionStatus.remainingImageStrikes} remaining; {submissionStatus.invalidImageStrikes || 0} invalid-image strike(s) recorded.
+                </Text>
+              </View>
+            </View>
+          )}
         </View>
       </View>
 

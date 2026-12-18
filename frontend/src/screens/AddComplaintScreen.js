@@ -44,7 +44,7 @@ export default function AddComplaintScreen({
   const isEditing = Boolean(complaintToEdit);
   const studentDashboard = getStudentDashboardData();
   const monthlyUsage = studentDashboard.monthlyUsage;
-  const reachedMonthlyLimit = !isEditing && monthlyUsage.remaining <= 0;
+  const reachedMonthlyLimit = !isEditing && (monthlyUsage?.remaining ?? 0) <= 0 && !!monthlyUsage;
   const blockedUntilValue = studentDashboard.submissionStatus?.blockedUntil;
   const blockedUntilDate = blockedUntilValue ? new Date(blockedUntilValue) : null;
   const isActiveStrikeBlock =
@@ -462,7 +462,7 @@ export default function AddComplaintScreen({
     if (reachedMonthlyLimit) {
       showAlert(
         'Monthly Limit Reached',
-        `You have already submitted ${monthlyUsage.limit} complaints this month.`
+        `You have already submitted ${monthlyUsage?.limit} complaints this month.`
       );
       return;
     }
@@ -686,10 +686,10 @@ export default function AddComplaintScreen({
             <View style={styles.quotaItem}>
               <Ionicons name="calendar-outline" size={14} color={Colors.primary} />
               <Text style={styles.quotaText}>
-                Monthly reports: {monthlyUsage.submitted}/{monthlyUsage.limit}
+                Monthly reports: {monthlyUsage ? `${monthlyUsage.submitted}/${monthlyUsage.limit}` : 'Loading'}
               </Text>
             </View>
-            <Text style={styles.quotaText}>{monthlyUsage.remaining} remaining</Text>
+            <Text style={styles.quotaText}>{monthlyUsage ? `${monthlyUsage.remaining} remaining` : 'Loading usage'}</Text>
           </View>
         )}
 

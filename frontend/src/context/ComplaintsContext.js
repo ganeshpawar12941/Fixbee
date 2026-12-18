@@ -430,7 +430,13 @@ const createComplaint = async (complaintData) => {
     setComplaints((current) => current.filter(
       (item) => String(getId(item)) !== String(complaintId)
     ));
-    refreshAfterMutation('rejected complaint strike decrement');
+    setFeedItems((current) => current.filter(
+      (item) => String(getId(item)) !== String(complaintId)
+    ));
+    setLikedComplaints((current) => current.filter(
+      (item) => String(getId(item)) !== String(complaintId)
+    ));
+    await refreshLocalData();
     return response.data;
   };
 
@@ -466,8 +472,9 @@ const createComplaint = async (complaintData) => {
   const getStudentDashboardData = () => {
     if (!studentDashboard) {
       return {
-        statistics: { totalComplaints: 0, submitted: 0, underReview: 0, inProgress: 0, resolved: 0, rejected: 0, pending: 0 },
-        monthlyUsage: { limit: 3, submitted: 0, remaining: 3 },
+        statistics: null,
+        monthlyUsage: null,
+        submissionStatus: null,
         recentComplaints: [],
       };
     }
@@ -482,14 +489,7 @@ const createComplaint = async (complaintData) => {
   };
 
   const getManagementDashboardData = () => {
-    if (!managementDashboard) {
-      return {
-        statistics: { totalComplaints: 0, submitted: 0, underReview: 0, inProgress: 0, resolved: 0, rejected: 0, pending: 0 },
-        categoryBreakdown: [],
-        severityBreakdown: [],
-        recentComplaints: [],
-      };
-    }
+    if (!managementDashboard) return null;
     const statistics = managementDashboard.statistics || {};
     return {
       ...managementDashboard,

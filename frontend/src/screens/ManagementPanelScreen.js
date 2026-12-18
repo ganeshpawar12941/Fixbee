@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -15,7 +15,7 @@ import { useComplaints } from '../context/ComplaintsContext';
 import { useFixbeeAlert } from '../context/FixbeeAlertContext';
 import ResolveModal from '../components/ResolveModal';
 
-export default function ManagementPanelScreen({ onSelectComplaint, initialStatus = 'all' }) {
+export default function ManagementPanelScreen({ onSelectComplaint, initialStatus = 'submitted', viewMode = 'assigned' }) {
   const showAlert = useFixbeeAlert();
   const { user } = useAuth();
   const {
@@ -32,8 +32,12 @@ export default function ManagementPanelScreen({ onSelectComplaint, initialStatus
   const [selectedActionTarget, setSelectedActionTarget] = useState(null);
   const [actionType, setActionType] = useState('status'); // 'status' | 'resolve'
 
+  useEffect(() => {
+    setActiveStatusFilter(initialStatus);
+  }, [initialStatus, viewMode]);
+
   const isWarden = user?.role === 'warden';
-  const isDean = user?.role === 'infrastructure_dean';
+  const isDean = user?.role === 'infrastructure_dean' || user?.role === 'dean';
   const wardenHostelLabel = user?.wardenType === 'boys_hostel'
     ? "Boys' Hostel"
     : user?.wardenType === 'girls_hostel'
@@ -52,7 +56,14 @@ export default function ManagementPanelScreen({ onSelectComplaint, initialStatus
   };
 
   const dashboard = getManagementDashboardData();
-  const dashboardStats = dashboard.statistics;
+  const dashboardStats = dashboard?.statistics;
+  if (!dashboardStats) {
+    return (
+      <View style={styles.emptyContainer}>
+        <Text style={styles.emptyTitle}>Loading management dashboard...</Text>
+      </View>
+    );
+  }
   const filteredTickets = complaints.filter((c) => {
     return activeStatusFilter === 'all' || c.status === activeStatusFilter;
   });
@@ -93,6 +104,80 @@ export default function ManagementPanelScreen({ onSelectComplaint, initialStatus
       showAlert('Unable to decrement strike', error.message || 'Please try again.');
     }
   };
+
+  if (viewMode === 'reports') {
+    const breakdownRows = (rows) => (rows || []).map((row) => ({ label: row._id || 'Unknown', count: row.count || 0 }));
+    const totalFor = (rows) => breakdownRows(rows).reduce((sum, row) => sum + row.count, 0);
+    const percent = (count, rows) => {
+      const total = totalFor(rows);
+      return total ? `${Math.round((count / total) * 100)}%` : '0%';
+    };
+    const analyticsSections = [
+      { title: 'Category', icon: 'grid-outline', rows: breakdownRows(dashboard.categoryBreakdown) },
+      { title: 'Location', icon: 'location-outline', rows: breakdownRows(dashboard.locationBreakdown) },
+      { title: 'Severity', icon: 'alert-circle-outline', rows: breakdownRows(dashboard.severityBreakdown) },
+    ];
+    return (
+      <View style={styles.outerContainer}>
+        <ScrollView style={styles.screenContainer} contentContainerStyle={styles.scrollContent}>
+          <View style={styles.deskBanner}>
+            <View style={styles.badgeRow}>
+              <View style={[styles.iconCircle, { backgroundColor: Colors.primary }]}>
+                <Ionicons name={isDean ? 'business' : 'bed'} size={18} color="#0A0A0C" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.deskTitle}>{isDean ? 'Dean of Infrastructure Desk' : `${wardenHostelLabel} Warden Desk`}</Text>
+                <Text style={styles.deskOfficer}>{user?.name} • Reports & Analytics</Text>
+              </View>
+            </View>
+            <View style={styles.kpiRow}>
+              <View style={styles.kpiBox}><Text style={styles.kpiNum}>{totalAssigned}</Text><Text style={styles.kpiLbl}>In Scope</Text></View>
+              <View style={styles.kpiDivider} />
+              <View style={styles.kpiBox}><Text style={[styles.kpiNum, { color: Colors.primary }]}>{dashboardStats.pending || 0}</Text><Text style={styles.kpiLbl}>Active</Text></View>
+              <View style={styles.kpiDivider} />
+              <View style={styles.kpiBox}><Text style={[styles.kpiNum, { color: '#22C55E' }]}>{resolved}</Text><Text style={styles.kpiLbl}>Resolved</Text></View>
+              <View style={styles.kpiDivider} />
+              <View style={styles.kpiBox}><Text style={[styles.kpiNum, { color: Colors.accentDanger }]}>{dashboard.overdue || 0}</Text><Text style={styles.kpiLbl}>Overdue</Text></View>
+            </View>
+          </View>
+
+          <View style={styles.statusOverview}>
+            {[
+              ['Submitted', dashboardStats.submitted, 'document-text-outline'],
+              ['Under Review', dashboardStats.underReview, 'eye-outline'],
+              ['In Progress', dashboardStats.inProgress, 'construct-outline'],
+              ['Resolved', dashboardStats.resolved, 'checkmark-done-outline'],
+            ].map(([label, count, icon]) => (
+              <View key={label} style={styles.statusCard}>
+                <Ionicons name={icon} size={16} color={Colors.primary} />
+                <Text style={styles.statusCount}>{count || 0}</Text>
+                <Text style={styles.statusLabel}>{label}</Text>
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.analyticsHeader}><Ionicons name="analytics-outline" size={20} color={Colors.primary} /><Text style={styles.analyticsTitle}>Complaint Analytics</Text></View>
+          {analyticsSections.map((section) => (
+            <View key={section.title} style={styles.analyticsSection}>
+              <View style={styles.analyticsSectionTitleRow}><Ionicons name={section.icon} size={16} color={Colors.primary} /><Text style={styles.analyticsSectionTitle}>{section.title}</Text></View>
+              {section.rows.length ? section.rows.map((row) => (
+                <View key={`${section.title}-${row.label}`} style={styles.analyticsRow}>
+                  <Text style={styles.analyticsLabel}>{String(row.label).replace(/_/g, ' ')}</Text>
+                  <Text style={styles.analyticsValue}>{row.count} ({percent(row.count, section.rows)})</Text>
+                </View>
+              )) : <Text style={styles.analyticsEmpty}>No data for this scope</Text>}
+            </View>
+          ))}
+          <View style={styles.analyticsSection}>
+            <View style={styles.analyticsSectionTitleRow}><Ionicons name="calendar-outline" size={16} color={Colors.primary} /><Text style={styles.analyticsSectionTitle}>Six-month trend</Text></View>
+            {(dashboard.monthlyTrends || []).map((month) => (
+              <View key={month.month} style={styles.analyticsRow}><Text style={styles.analyticsLabel}>{month.month}</Text><Text style={styles.analyticsValue}>{month.complaintsCreated} created • {month.complaintsResolved} resolved</Text></View>
+            ))}
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.outerContainer}>
@@ -172,35 +257,38 @@ export default function ManagementPanelScreen({ onSelectComplaint, initialStatus
           </View>
         </View>
 
-        {/* Status Pipeline Filter Tabs */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabsScroll}
-        >
-          {[
-            { id: 'all', label: `All (${complaints.length})` },
-            { id: 'submitted', label: `Submitted (${newSubmitted})` },
-            { id: 'under_review', label: `Under Review (${underReview})` },
-            { id: 'in_progress', label: `In Progress (${inProgress})` },
-            { id: 'resolved', label: `Resolved (${resolved})` },
-            { id: 'rejected', label: `Rejected (${rejected})` },
-          ].map((tab) => {
-            const isSelected = activeStatusFilter === tab.id;
-            return (
-              <TouchableOpacity
-                key={tab.id}
-                style={[styles.filterTab, isSelected && styles.filterTabActive]}
-                onPress={() => setActiveStatusFilter(tab.id)}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.filterTabText, isSelected && styles.filterTabTextActive]}>
-                  {tab.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        {activeStatusFilter === 'resolved' ? (
+          <View style={styles.resolvedSectionHeader}>
+            <Ionicons name="checkmark-done-outline" size={18} color="#22C55E" />
+            <Text style={styles.resolvedSectionTitle}>Resolved Complaints</Text>
+          </View>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabsScroll}
+          >
+            {[
+              { id: 'submitted', label: `Submitted (${newSubmitted})` },
+              { id: 'under_review', label: `Under Review (${underReview})` },
+              { id: 'in_progress', label: `In Progress (${inProgress})` },
+            ].map((tab) => {
+              const isSelected = activeStatusFilter === tab.id;
+              return (
+                <TouchableOpacity
+                  key={tab.id}
+                  style={[styles.filterTab, isSelected && styles.filterTabActive]}
+                  onPress={() => setActiveStatusFilter(tab.id)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.filterTabText, isSelected && styles.filterTabTextActive]}>
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
 
         {/* Complaints List */}
         <View style={styles.ticketList}>
@@ -477,6 +565,19 @@ const styles = StyleSheet.create({
     height: 22,
     backgroundColor: '#2A2A38',
   },
+  resolvedSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  resolvedSectionTitle: {
+    color: Colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '900',
+  },
   tabsScroll: {
     gap: 6,
     marginBottom: 12,
@@ -504,6 +605,80 @@ const styles = StyleSheet.create({
   },
   ticketList: {
     gap: 10,
+  },
+  statusOverview: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 18,
+  },
+  statusCard: {
+    width: '48%',
+    backgroundColor: Colors.bgCard,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.borderSubtle,
+    padding: 12,
+  },
+  statusCount: {
+    color: Colors.textPrimary,
+    fontSize: 18,
+    fontWeight: '900',
+    marginTop: 5,
+  },
+  statusLabel: {
+    color: Colors.textMuted,
+    fontSize: 11,
+  },
+  analyticsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 14,
+  },
+  analyticsTitle: {
+    color: Colors.textPrimary,
+    fontSize: 20,
+    fontWeight: '900',
+  },
+  analyticsSection: {
+    backgroundColor: Colors.bgCard,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.borderSubtle,
+    padding: 12,
+    marginBottom: 12,
+  },
+  analyticsSectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  analyticsSectionTitle: {
+    color: Colors.textPrimary,
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  analyticsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 5,
+  },
+  analyticsLabel: {
+    color: Colors.textSecondary,
+    fontSize: 13,
+    textTransform: 'capitalize',
+  },
+  analyticsValue: {
+    color: Colors.primary,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  analyticsEmpty: {
+    color: Colors.textMuted,
+    fontSize: 12,
   },
   ticketCard: {
     backgroundColor: Colors.bgCard,
