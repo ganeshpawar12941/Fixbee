@@ -485,7 +485,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 14,
-    paddingTop: 12,
+    paddingTop: 18,
     paddingBottom: 80,
   },
   deskBanner: {

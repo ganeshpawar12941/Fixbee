@@ -201,7 +201,7 @@ function MainApp() {
   // 2. Intro Screen with auto-advancing animation
   if (!hasSeenIntro || showIntroModal) {
     return (
-      <SafeAreaView style={[styles.safeArea, { paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0 }]}>
+      <SafeAreaView style={[styles.safeArea, { paddingTop: insets.top || (Platform.OS === 'android' ? RNStatusBar.currentHeight : 0) }]}>
         <IntroScreen onProceed={() => setShowIntroModal(false)} />
         <StatusBar style="light" />
       </SafeAreaView>
@@ -211,7 +211,7 @@ function MainApp() {
   // 3. Google Authentication Screen (Only Google Login)
   if (!isAuthenticated) {
     return (
-      <SafeAreaView style={[styles.safeArea, { paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0 }]}>
+      <SafeAreaView style={[styles.safeArea, { paddingTop: insets.top || (Platform.OS === 'android' ? RNStatusBar.currentHeight : 0) }]}>
         <GoogleAuthScreen />
         <StatusBar style="light" />
       </SafeAreaView>
@@ -323,7 +323,7 @@ function MainApp() {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0 }]}>
+    <SafeAreaView style={[styles.safeArea, { paddingTop: insets.top || (Platform.OS === 'android' ? RNStatusBar.currentHeight : 0) }]}>
       <PushNotificationManager
         onNotificationReceived={handleNotificationReceived}
         onNotificationResponse={handleNotificationResponse}
@@ -402,7 +402,7 @@ function MainApp() {
             transparent={false}
             onRequestClose={() => setShowMyComplaintsModal(false)}
           >
-            <SafeAreaView style={[styles.safeArea, { paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0 }]}>
+            <SafeAreaView style={[styles.safeArea, { paddingTop: insets.top || (Platform.OS === 'android' ? RNStatusBar.currentHeight : 0) }]}>
               <View style={styles.phoneContainer}>
                 <View style={styles.modalTopBar}>
                   <TouchableOpacity
