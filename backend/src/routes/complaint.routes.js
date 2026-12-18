@@ -57,11 +57,6 @@ router.patch("/:id", updateComplaintController);
 // Delete own complaint
 router.delete("/:id", deleteComplaintController);
 
-router.get("/my", getMyComplaintsController);
-
-// Management routes
-router.get("/management", getManagementComplaintsController);
-
 // Additional information for an existing complaint
 router.post("/:id/additional-info", addAdditionalInfoController);
 
